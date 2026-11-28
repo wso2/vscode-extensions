@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
 	BrowserLoginTokenSource,
 	DeferredReceiver,
@@ -40,7 +41,7 @@ async function signedInProvider(platform?: string) {
 	});
 	const session = await signIn(issuer);
 	await sessions.setSession(session);
-	return { auth, session };
+	return { auth, session, sessions };
 }
 
 describe("sessions of another platform", () => {
@@ -55,11 +56,22 @@ describe("sessions of another platform", () => {
 		assert.ok(named.scopes.includes(scopeForPlatform("devant")));
 		assert.equal(named.id, sessionId(session, "devant"));
 		assert.deepEqual(await auth.getSessions(["env:dev", scopeForPlatform("other")]), []);
+		assert.equal((await auth.getSessions([scopeForPlatform("devant")]))[0]?.id, named.id, "the platform alone is enough");
 		assert.equal((await auth.getSessions()).length, 1, "VS Code's own account list still sees the session");
 		// Scopes that name neither an environment nor the platform are no request for this platform's key.
 		assert.deepEqual(await auth.getSessions([]), []);
 		assert.deepEqual(await auth.getSessions(["org:acme"]), []);
 		await assert.rejects(auth.createSession(["prompt:login"]));
+	});
+
+	it("are signed out by their own id only", async () => {
+		const { auth, session, sessions } = await signedInProvider("devant");
+
+		await auth.removeSession(sessionId(session));
+		assert.ok(await sessions.current(), "the default platform's id for the same account ends nothing");
+
+		await auth.removeSession(sessionId(session, "devant"));
+		assert.equal(await sessions.current(), undefined);
 	});
 
 	it("are refused a sign-in a request starts without naming the platform", async () => {
@@ -73,7 +85,8 @@ describe("sessions of another platform", () => {
 		const [plain] = await auth.getSessions(["env:dev"]);
 		assert.ok(plain);
 		assert.ok(!plain.scopes.some((s) => s.startsWith("platform:")));
-		assert.equal(plain.id, sessionId(session), "ids of the default platform's sessions are unchanged");
+		const before = createHash("sha256").update(`${session.env}|${session.account.id}|${session.org.id}`).digest("hex").slice(0, 16);
+		assert.equal(plain.id, before, "ids of the default platform's sessions are unchanged");
 		assert.deepEqual(await auth.getSessions(["env:dev", scopeForPlatform("devant")]), []);
 		assert.notEqual(sessionId(session, "devant"), sessionId(session));
 	});

@@ -105,9 +105,10 @@ export class DevantLogin {
 			const verifier = createVerifier();
 			const callbackUri = await this.options.callback.callbackUri(nonce);
 			const waiting = this.options.callback.waitForCallback(nonce, controller.signal);
-			// Settled either way before it is awaited, so a failure to open the browser leaves no unhandled rejection.
-			waiting.catch(() => undefined);
-			await this.options.openBrowser(this.signInUrl(run.region ?? "US", callbackUri, verifier));
+			// A cancel or time-out while the editor still asks whether to open the link ends the wait at once;
+			// racing also gives `waiting` a handler meanwhile.
+			const settled = () => undefined;
+			await Promise.race([this.options.openBrowser(this.signInUrl(run.region ?? "US", callbackUri, verifier)), waiting.then(settled, settled)]);
 			const { code, region } = await waiting;
 			const signedInRegion: DevantRegion = region === "EU" ? "EU" : "US";
 			return await this.complete(signedInRegion, code, verifier, run.organization, controller.signal);
@@ -161,7 +162,7 @@ export class DevantLogin {
 		} catch (error) {
 			throw signInFailure(`getting a token for the organization ${org.name}`, error);
 		}
-		this.logger.info(`Signed in to Devant (${region}) as ${user.userEmail || user.displayName}, organization ${org.handle}`);
+		this.logger.info(`Signed in to Devant (${region}), organization ${org.handle}`);
 		return sessionFor(deployment, tokens, org, { region, user, organizations }, this.now());
 	}
 

@@ -211,6 +211,15 @@ describe("Devant builds", () => {
 		assert.deepEqual(request?.body, { componentId: "c1", deploymentTrackId: "t1", workflowName: "wf-7" });
 	});
 
+	it("calls no logging API when the build's data plane has no host", async () => {
+		const api = devantApi([
+			{ match: "GET /devops/1.0.0/api/v1/clusters/clouddataplanes", body: [{ id: "dp1" }] },
+			{ match: "GET /devops/1.0.0/api/v1/clusters/dataplanes", body: [] },
+		]);
+		assert.ok((await rejection(getBuildLogs(api.http, logParams({ clusterId: "dp1" })))) instanceof NotFoundError);
+		assert.equal(api.fake.calls("POST /systemapis/choreologgingapi/0.2.0/logs/component/build").length, 0);
+	});
+
 	it("says so when the build's data plane is unknown", async () => {
 		const api = devantApi([
 			{ match: "GET /devops/1.0.0/api/v1/clusters/clouddataplanes", body: [] },
