@@ -24,6 +24,7 @@ import { LoginError, NetworkError, errorMessage } from "../../errors";
 import type { PlatformClaims } from "../../jwt";
 import { decodeJwtPayload } from "../../jwt";
 import type { DevantDeployment, DevantRegion } from "../environments";
+import { DEVANT_LABEL } from "../environments";
 import { refreshOrganizationTokens } from "./tokens";
 
 /** An organization a person belongs to on Devant. `id` is numeric, as a string; GraphQL takes it as a number. */
@@ -75,26 +76,38 @@ export async function validateUser(
 			signal: signal ?? AbortSignal.timeout(30_000),
 		});
 	} catch (error) {
-		throw new NetworkError("WSO2 Cloud's user service could not be reached.", { cause: error });
+		throw new NetworkError(`${DEVANT_LABEL}'s user service could not be reached.`, { cause: error });
 	}
-	const text = await response.text().catch(() => "");
-	let body: Record<string, unknown> = {};
+	let text: string;
 	try {
-		body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+		text = await response.text();
+	} catch (error) {
+		throw new NetworkError(`The answer of ${DEVANT_LABEL}'s user service could not be read.`, { cause: error });
+	}
+	let body: Record<string, unknown> = {};
+	let readable = true;
+	try {
+		const parsed: unknown = JSON.parse(text);
+		readable = !!parsed && typeof parsed === "object";
+		body = readable ? (parsed as Record<string, unknown>) : {};
 	} catch {
-		body = {};
+		readable = false;
+	}
+	if (response.ok && !readable) {
+		// Not an account with no organization: the answer is not the user service's.
+		throw new LoginError("provider_error", `${DEVANT_LABEL}'s user service answered something other than an account.`, { status: response.status });
 	}
 	if (!response.ok) {
 		if (body.code === 1003) {
 			throw new LoginError(
 				"no_account",
-				"There is no WSO2 Cloud account for this sign-in. WSO2 Cloud is being replaced by Choreo Cloud: sign in to Choreo Cloud instead.",
+				`There is no ${DEVANT_LABEL} account for this sign-in. ${DEVANT_LABEL} is being replaced by Choreo Cloud: sign in to Choreo Cloud instead.`,
 				{ status: response.status },
 			);
 		}
 		throw new LoginError(
 			"provider_error",
-			`WSO2 Cloud's user service answered ${response.status}: ${typeof body.message === "string" ? body.message : text}`,
+			`${DEVANT_LABEL}'s user service answered ${response.status}: ${typeof body.message === "string" ? body.message : text}`,
 			{
 				status: response.status,
 			},
@@ -189,12 +202,12 @@ export function devantRefresher(deployments: Readonly<Record<DevantRegion, Devan
 	return {
 		async prepare(session) {
 			if (!isDevantSession(session)) {
-				throw new LoginError("provider_error", "The stored session is not a WSO2 Cloud session.");
+				throw new LoginError("provider_error", `The stored session is not a ${DEVANT_LABEL} session.`);
 			}
 			const deployment = deployments[session.devant.region];
 			const org = session.devant.organizations.find((item) => item.handle === session.org.handle);
 			if (!org) {
-				throw new LoginError("provider_error", `The organization ${session.org.handle} is not among the person's WSO2 Cloud organizations.`);
+				throw new LoginError("provider_error", `The organization ${session.org.handle} is not among the person's ${DEVANT_LABEL} organizations.`);
 			}
 			return async (refreshToken): Promise<RefreshedTokens> => {
 				const tokens = await refreshOrganizationTokens(deployment, refreshToken, org.handle, fetch);
@@ -212,5 +225,5 @@ export function signInFailure(step: string, error: unknown): LoginError {
 	if (error instanceof LoginError) {
 		return error;
 	}
-	return new LoginError("token_endpoint_failed", `Signing in to WSO2 Cloud failed while ${step}: ${errorMessage(error)}`, { cause: error });
+	return new LoginError("token_endpoint_failed", `Signing in to ${DEVANT_LABEL} failed while ${step}: ${errorMessage(error)}`, { cause: error });
 }

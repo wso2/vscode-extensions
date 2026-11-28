@@ -19,6 +19,7 @@
 import type { GetSwaggerSpecReq, GetTestKeyReq, GetTestKeyResp } from "@wso2/wso2-platform-core";
 import { segment } from "../../api/path";
 import { NotSupportedError } from "../../errors";
+import { DEVANT_LABEL } from "../environments";
 import type { DevantHttp } from "./http";
 
 /** A short-lived API key for trying an endpoint in an environment (`envName` is the key type). */
@@ -44,7 +45,7 @@ export async function getSwaggerSpec(http: DevantHttp, params: GetSwaggerSpecReq
 function publisher(http: DevantHttp): string {
 	const url = http.deployment.apimPublisherUrl;
 	if (!url) {
-		throw new NotSupportedError("This WSO2 Cloud deployment names no API publisher.");
+		throw new NotSupportedError(`This ${DEVANT_LABEL} deployment names no API publisher.`);
 	}
 	return url;
 }

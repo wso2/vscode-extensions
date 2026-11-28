@@ -32,6 +32,7 @@ import type {
 } from "@wso2/wso2-platform-core";
 import { segment } from "../../api/path";
 import { BadRequestError, NotFoundError } from "../../errors";
+import { DEVANT_LABEL } from "../environments";
 import type { CommitHistoryWithAuthor } from "./components";
 import { COMPONENT_MGT_API, DECLARATIVE_API, DEVOPS_API, commitHistory } from "./components";
 import type { DevantHttp } from "./http";
@@ -316,12 +317,13 @@ async function dataPlaneHost(http: DevantHttp, orgId: string, orgUuid: string, c
 	]);
 	const wanted = clusterId.toLowerCase();
 	const inCloud = (cloud ?? []).find((plane) => str(plane.id).toLowerCase() === wanted);
-	if (inCloud) {
-		return str(inCloud.external_gateway_virtual_host);
-	}
 	const inOrg = (own ?? []).find((plane) => str(plane.id).toLowerCase() === wanted);
-	if (inOrg) {
-		return str(inOrg.externalGatewayVirtualHost);
+	if (!inCloud && !inOrg) {
+		throw new NotFoundError(`${DEVANT_LABEL} knows no data plane ${clusterId} for the organization.`);
 	}
-	throw new NotFoundError(`WSO2 Cloud knows no data plane ${clusterId} for the organization.`);
+	const host = inCloud ? str(inCloud.external_gateway_virtual_host) : str(inOrg?.externalGatewayVirtualHost);
+	if (!host) {
+		throw new NotFoundError(`${DEVANT_LABEL} names no host for the data plane ${clusterId}.`);
+	}
+	return host;
 }

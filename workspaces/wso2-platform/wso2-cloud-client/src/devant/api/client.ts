@@ -367,7 +367,9 @@ export class DevantApiClient implements IChoreoRPCClient {
 	}
 
 	async getSubscriptions(params: GetSubscriptionsReq): Promise<SubscriptionsResp> {
-		return subscriptions.getSubscriptions(this.http, params, await this.organizations());
+		const known = await this.organizations();
+		// With none at hand, the organization service is asked, which also says when the session is over.
+		return subscriptions.getSubscriptions(this.http, params, known.length > 0 ? known : undefined);
 	}
 
 	getGitTokenForRepository(params: GetGitTokenForRepositoryReq): Promise<GetGitTokenForRepositoryResp> {

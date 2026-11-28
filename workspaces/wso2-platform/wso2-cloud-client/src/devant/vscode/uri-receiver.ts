@@ -22,6 +22,7 @@ import { LoginError } from "../../errors";
 import type { UriCallbackSink } from "../../vscode/uri-callback";
 import { SIGN_IN_PATH } from "../../vscode/uri-callback";
 import type { DevantCallback, DevantCallbackResult } from "../auth/login";
+import { DEVANT_LABEL } from "../environments";
 
 /** The query parameter a Devant sign-in's callback address carries, so the host's URI handler tells it apart. */
 export const DEVANT_CALLBACK_MARKER = "platform=devant";
@@ -43,13 +44,13 @@ export class DevantUriReceiver implements DevantCallback, UriCallbackSink {
 	}
 
 	waitForCallback(nonce: string, signal?: AbortSignal): Promise<DevantCallbackResult> {
-		this.pending?.reject(new LoginError("cancelled", "Another WSO2 Cloud sign-in was started."));
+		this.pending?.reject(new LoginError("cancelled", `Another ${DEVANT_LABEL} sign-in was started.`));
 		const promise = new Promise<DevantCallbackResult>((resolve, reject) => {
 			this.pending = { nonce, resolve, reject };
 		});
 		return untilAborted(promise, signal, () => {
 			this.pending = undefined;
-			return new LoginError("cancelled", "The WSO2 Cloud sign-in was cancelled.");
+			return new LoginError("cancelled", `The ${DEVANT_LABEL} sign-in was cancelled.`);
 		});
 	}
 
@@ -67,7 +68,7 @@ export class DevantUriReceiver implements DevantCallback, UriCallbackSink {
 		this.pending = undefined;
 		const code = params.get("code");
 		if (!code) {
-			pending.reject(new LoginError("provider_error", "WSO2 Cloud's console sent no authorization code."));
+			pending.reject(new LoginError("provider_error", `${DEVANT_LABEL}'s console sent no authorization code.`));
 			return true;
 		}
 		pending.resolve({ code, region: params.get("region") ?? undefined });
@@ -75,7 +76,7 @@ export class DevantUriReceiver implements DevantCallback, UriCallbackSink {
 	}
 
 	dispose(): void {
-		this.pending?.reject(new LoginError("cancelled", "The WSO2 Cloud sign-in was cancelled."));
+		this.pending?.reject(new LoginError("cancelled", `The ${DEVANT_LABEL} sign-in was cancelled.`));
 		this.pending = undefined;
 	}
 }

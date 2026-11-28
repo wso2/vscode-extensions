@@ -17,9 +17,10 @@
  */
 
 import assert from "node:assert/strict";
-import { LoginError, RefreshInterruptedError } from "../../src";
+import { LoginError, NetworkError, RefreshInterruptedError } from "../../src";
 import { challengeS256 } from "../../src/auth/pkce";
 import { DevantLogin, devantRefresher, isDevantSession, switchOrganization } from "../../src/devant";
+import { validateUser } from "../../src/devant/auth/session";
 import { rejection } from "../support";
 import { EU, ManualCallback, US, fakeDevant } from "./fake-devant";
 
@@ -124,6 +125,55 @@ describe("Devant sign-in", () => {
 		assert.ok(error instanceof LoginError);
 		assert.equal(error.details.reason, "no_account");
 		assert.match(error.message, /Choreo Cloud/);
+	});
+
+	it("does not take an answer that is not an account for an account without organizations", async () => {
+		const answering = (response: () => Response) => validateUser(US, "asgardeo-token", async () => response());
+		const html = (await rejection(answering(() => new Response("<html>gateway</html>", { status: 200 })))) as LoginError;
+		assert.equal(html.details.reason, "provider_error");
+		const empty = (await rejection(answering(() => new Response("", { status: 200 })))) as LoginError;
+		assert.equal(empty.details.reason, "provider_error");
+		const cut = new Response(
+			new ReadableStream({
+				start(controller) {
+					controller.error(new Error("connection reset"));
+				},
+			}),
+			{ status: 200 },
+		);
+		assert.ok((await rejection(answering(() => cut))) instanceof NetworkError);
+		const none = await answering(() => Response.json({ displayName: "Dev", userEmail: "dev@example.com" }));
+		assert.deepEqual(none.organizations, [], "an account that lists none has none");
+	});
+
+	it("ends a sign-in cancelled while the editor still asks whether to open the browser", async () => {
+		const devantLogin = new DevantLogin({
+			deployments: DEPLOYMENTS,
+			fetch: fakeDevant().fetch,
+			callback: new ManualCallback(),
+			openBrowser: () => new Promise<void>(() => undefined),
+		});
+		const running = devantLogin.run();
+		await new Promise((resolve) => setImmediate(resolve));
+		devantLogin.cancel();
+		assert.equal(((await rejection(running)) as LoginError).details.reason, "cancelled");
+	});
+
+	it("does not name the person in the log", async () => {
+		const lines: string[] = [];
+		const logger = { debug: () => undefined, info: (line: string) => lines.push(line), warn: () => undefined, error: () => undefined };
+		const callback = new ManualCallback();
+		const running = new DevantLogin({
+			deployments: DEPLOYMENTS,
+			fetch: fakeDevant().fetch,
+			callback,
+			openBrowser: async () => undefined,
+			logger,
+		}).run();
+		await callback.send({ code: "code-1", region: "US" });
+		await running;
+		assert.ok(lines.some((line) => /Signed in to Devant \(US\), organization acme/.test(line)));
+		assert.ok(!lines.some((line) => line.includes("dev@example.com")));
 	});
 
 	it("gives up when the browser does not come back in time", async () => {

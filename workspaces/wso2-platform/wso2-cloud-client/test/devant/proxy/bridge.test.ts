@@ -46,6 +46,9 @@ const COMPONENT_INFO = {
 	component: { apiVersions: [{ id: TRACK.id, appEnvVersions: [{ environmentId: DEV_ENV.id, releaseId: "release-1" }] }] },
 };
 
+/** A real timer, so a test's interval is not raised to the least a real run waits. */
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 function target(components: ProjectComponent[]) {
 	return { org: ORG, projectId: "proj-1", env: DEV_ENV, components };
 }
@@ -66,7 +69,7 @@ describe("Devant bridge component", () => {
 				[/componentDeployment/, { componentDeployment: { deploymentStatusV2: "ACTIVE" } }],
 			]),
 		]);
-		const bridge = await provisionBridge(api.http, target([bridgeComponent()]), { pollIntervalMs: 1 });
+		const bridge = await provisionBridge(api.http, target([bridgeComponent()]), { pollIntervalMs: 1, sleep });
 		assert.equal(bridge.component.id, "bridge-1");
 		assert.equal(bridgeRestEndpoint(bridge.endpoints, DEV_ENV.id).publicUrl, "https://bridge.example/rest");
 		assert.ok(api.queries().every((query) => !/mutation/.test(query)));
@@ -103,7 +106,7 @@ describe("Devant bridge component", () => {
 			{ match: ENDPOINTS_CREATE, body: {} },
 		]);
 
-		const bridge = await provisionBridge(api.http, target([]), { pollIntervalMs: 1, readyTimeoutMs: 5_000 });
+		const bridge = await provisionBridge(api.http, target([]), { pollIntervalMs: 1, readyTimeoutMs: 5_000, sleep });
 
 		assert.equal(bridge.component.id, "bridge-1");
 		assert.equal(bridge.endpoints[0].state, "Active");
@@ -160,9 +163,38 @@ describe("Devant bridge component", () => {
 			]),
 			{ match: ENDPOINTS_CREATE, body: {} },
 		]);
-		const bridge = await provisionBridge(api.http, target([bridgeComponent()]), { pollIntervalMs: 1, readyTimeoutMs: 5_000 });
+		const bridge = await provisionBridge(api.http, target([bridgeComponent()]), { pollIntervalMs: 1, readyTimeoutMs: 5_000, sleep });
 		assert.equal(bridgeRestEndpoint(bridge.endpoints, DEV_ENV.id).state, "Active");
 		assert.equal(api.queries().filter((query) => /componentEndpoints/.test(query)).length, 3);
+	});
+
+	it("leaves another environment's endpoints out of it: one that failed there neither redeploys nor fails the run", async () => {
+		const elsewhere = endpoint({ id: "ep-2", environmentId: "env-staging", state: "Error", stateReason: { message: "image pull failed" } });
+		const api = devantApi([
+			graphqlBy([
+				[/component\(componentHandler/, COMPONENT_INFO],
+				[/componentEndpoints/, { componentEndpoints: [endpoint(), elsewhere] }],
+				[/componentDeployment/, { componentDeployment: { deploymentStatusV2: "ACTIVE" } }],
+			]),
+		]);
+		const bridge = await provisionBridge(api.http, target([bridgeComponent()]), { pollIntervalMs: 1, sleep });
+		assert.equal(bridgeRestEndpoint(bridge.endpoints, DEV_ENV.id).state, "Active");
+		assert.ok(api.queries().every((query) => !/deployImage/.test(query)));
+	});
+
+	it("deploys for this environment while another's endpoint is still down, and waits only for its own", async () => {
+		const elsewhere = endpoint({ id: "ep-2", environmentId: "env-staging", state: "Error", stateReason: { message: "image pull failed" } });
+		const api = devantApi([
+			graphqlBy([
+				[/component\(componentHandler/, COMPONENT_INFO],
+				[/deployImage/, { deployImage: { success: true } }],
+				[/componentDeployment/, (_q: string, call: number) => ({ componentDeployment: { deploymentStatusV2: call === 0 ? "" : "ACTIVE" } })],
+				[/componentEndpoints/, (_q: string, call: number) => ({ componentEndpoints: call < 2 ? [elsewhere] : [elsewhere, endpoint()] })],
+			]),
+		]);
+		const bridge = await provisionBridge(api.http, target([bridgeComponent()]), { pollIntervalMs: 1, readyTimeoutMs: 5_000, sleep });
+		assert.equal(bridgeRestEndpoint(bridge.endpoints, DEV_ENV.id).state, "Active");
+		assert.equal(api.queries().filter((query) => /deployImage/.test(query)).length, 1);
 	});
 
 	it("reports a deployment read that is refused, instead of deploying again or waiting it out", async () => {
@@ -179,7 +211,7 @@ describe("Devant bridge component", () => {
 						: (answers.respond?.(request) ?? { status: 500 }),
 			},
 		]);
-		const error = await rejection(provisionBridge(api.http, target([bridgeComponent()]), { pollIntervalMs: 1, readyTimeoutMs: 5_000 }));
+		const error = await rejection(provisionBridge(api.http, target([bridgeComponent()]), { pollIntervalMs: 1, readyTimeoutMs: 5_000, sleep }));
 		assert.ok(error instanceof ForbiddenError);
 		assert.equal(api.queries().filter((query) => /deployImage/.test(query)).length, 0);
 	});
@@ -193,7 +225,7 @@ describe("Devant bridge component", () => {
 				[/deployImage/, { deployImage: { success: true } }],
 			]),
 		]);
-		const error = await rejection(provisionBridge(api.http, target([bridgeComponent()]), { pollIntervalMs: 5, readyTimeoutMs: 30 }));
+		const error = await rejection(provisionBridge(api.http, target([bridgeComponent()]), { pollIntervalMs: 5, readyTimeoutMs: 30, sleep }));
 		assert.ok(error instanceof TimeoutError);
 		assert.equal((error as TimeoutError).details.reason, "wait_timeout");
 	});
@@ -229,7 +261,7 @@ describe("Devant bridge component", () => {
 				[/deployImage/, { deployImage: { success: true } }],
 			]),
 		]);
-		const error = await rejection(provisionBridge(api.http, target([bridgeComponent()]), { pollIntervalMs: 1 }));
+		const error = await rejection(provisionBridge(api.http, target([bridgeComponent()]), { pollIntervalMs: 1, sleep }));
 		assert.ok(error instanceof ServerError);
 		assert.equal((error as Error).message, "image pull failed, Details:denied, Code:E1, WorkerId:w1 ");
 	});
@@ -243,7 +275,7 @@ describe("Devant bridge component", () => {
 				[/deployImage/, { deployImage: { success: false, message: "quota" } }],
 			]),
 		]);
-		const error = await rejection(provisionBridge(api.http, target([bridgeComponent()]), { pollIntervalMs: 1 }));
+		const error = await rejection(provisionBridge(api.http, target([bridgeComponent()]), { pollIntervalMs: 1, sleep }));
 		assert.match((error as Error).message, /Failed to deploy bridge component/);
 	});
 

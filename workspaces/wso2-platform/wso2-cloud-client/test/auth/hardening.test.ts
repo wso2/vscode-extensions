@@ -7,11 +7,11 @@ import {
 	InMemorySessionStore,
 	LoginFlow,
 	LoopbackReceiver,
-	renderSignInPage,
 	SessionManager,
 	discover,
 	exchangeCode,
 	parseCallback,
+	renderSignInPage,
 	resetDiscoveryCache,
 	revokeToken,
 } from "../../src";

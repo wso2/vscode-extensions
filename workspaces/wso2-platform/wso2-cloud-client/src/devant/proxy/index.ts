@@ -18,12 +18,14 @@
 
 import type { Environment, StartProxyServerReq, StartProxyServerResp, StopProxyServerReq } from "@wso2/wso2-platform-core";
 import type { FetchLike } from "../../api/http";
+import type { PollOptions } from "../../api/wait";
 import { BadRequestError, NotFoundError, TimeoutError } from "../../errors";
 import type { Logger } from "../../logger";
 import { silentLogger } from "../../logger";
 import { getConnections } from "../api/connections";
 import type { DevantHttp } from "../api/http";
 import { getEnvs, getProjects } from "../api/projects";
+import { findOrganization } from "../api/subscriptions";
 import type { DevantOrganization } from "../auth/session";
 import type { BridgeOrg } from "./bridge";
 import { bridgeApiKey, bridgeRestEndpoint, listProjectComponents, provisionBridge } from "./bridge";
@@ -44,6 +46,8 @@ export interface DevantProxiesOptions {
 	pollIntervalMs?: number;
 	/** How long the bridge may take to come up. */
 	readyTimeoutMs?: number;
+	/** For tests; a real timer when absent. */
+	sleep?: PollOptions["sleep"];
 	/** The person's organizations, as the session holds them; Devant's organization list is read when absent. */
 	organizations?: () => Promise<readonly DevantOrganization[]>;
 }
@@ -87,7 +91,7 @@ export class DevantProxies {
 		const bridge = await provisionBridge(
 			this.http,
 			{ org, projectId: project.id, env, components },
-			{ pollIntervalMs: this.options.pollIntervalMs, readyTimeoutMs: this.options.readyTimeoutMs, signal },
+			{ pollIntervalMs: this.options.pollIntervalMs, readyTimeoutMs: this.options.readyTimeoutMs, sleep: this.options.sleep, signal },
 		);
 		const restEndpoint = bridgeRestEndpoint(bridge.endpoints, env.id);
 
@@ -157,10 +161,7 @@ export class DevantProxies {
 	}
 
 	private async organization(orgId: string): Promise<BridgeOrg> {
-		const organizations = this.options.organizations
-			? await this.options.organizations()
-			: ((await this.http.rest<DevantOrganization[] | null>("GET", "/orgs/1.0.0/orgs")) ?? []);
-		const org = organizations.find((item) => String(item.id) === String(orgId));
+		const org = await findOrganization<DevantOrganization>(this.http, orgId, await this.options.organizations?.());
 		if (!org) {
 			throw new NotFoundError(`no organization found with ID ${orgId}`);
 		}

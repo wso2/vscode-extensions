@@ -17,7 +17,9 @@
  */
 
 import assert from "node:assert/strict";
+import type { CloudError } from "../../../src";
 import { NotFoundError } from "../../../src";
+import { DevantApiClient } from "../../../src/devant/api/client";
 import { getSubscriptions } from "../../../src/devant/api/subscriptions";
 import { rejection } from "../../support";
 import { ORGS } from "../fake-devant";
@@ -54,6 +56,12 @@ describe("Devant subscriptions", () => {
 		assert.deepEqual(await getSubscriptions(api.http, { orgId: "101" }), { count: 0, list: [], cloudType: "choreo", emailType: "" });
 		assert.equal(api.fake.calls("GET /orgs/1.0.0/orgs")[0]?.url.host, "apis.choreo.dev");
 		assert.equal(api.fake.last()?.url.searchParams.get("cloudType"), "choreo");
+	});
+
+	it("asks the organization service when the session lists no organization, as when it is over", async () => {
+		const api = devantApi([{ match: "GET /orgs/1.0.0/orgs", status: 401, body: { message: "expired" } }]);
+		const client = new DevantApiClient(api.http, async () => []);
+		assert.equal(((await rejection(client.getSubscriptions({ orgId: "101" }))) as CloudError).code, "unauthenticated");
 	});
 
 	it("refuses an organization the person is not in", async () => {

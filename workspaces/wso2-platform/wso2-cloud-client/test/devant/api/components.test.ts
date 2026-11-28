@@ -260,6 +260,17 @@ describe("Devant components", () => {
 		assert.ok(error instanceof PlanLimitError);
 	});
 
+	it("refuses a repository URL without an organization and a repository before calling Devant", async () => {
+		await mkdir(join(dir, ".git"));
+		const api = devantApi([]);
+		for (const repoUrl of ["https://github.com", "https://github.com/", "https://github.com/acme", "git@github.com:acme", "acme/orders"]) {
+			const error = await rejection(createComponent(api.http, { ...createParams(dir), repoUrl }));
+			assert.ok(error instanceof BadRequestError, repoUrl);
+			assert.match(String(error), /not a Git repository URL/, repoUrl);
+		}
+		assert.equal(api.fake.requests.length, 0);
+	});
+
 	it("refuses a directory outside a Git repository before calling Devant", async () => {
 		const api = devantApi([]);
 		const error = await rejection(createComponent(api.http, createParams(dir)));

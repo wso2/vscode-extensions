@@ -361,12 +361,15 @@ function firstQueryValues(rawUrl: string): Record<string, string> {
 	return query;
 }
 
-/** Each header's first value, under its canonical name (`Content-Type`); `Host` is the request's, not a header to pass. */
+/** Headers of a request that are for this proxy or describe its message, not ones to pass to the bridge. */
+const NOT_FORWARDED = new Set(["Host", "Transfer-Encoding", "Proxy-Authorization", "Proxy-Connection"]);
+
+/** Each header's first value, under its canonical name (`Content-Type`), without those in {@link NOT_FORWARDED}. */
 function firstHeaderValues(rawHeaders: readonly string[]): Record<string, string> {
 	const headers: Record<string, string> = {};
 	for (let i = 0; i + 1 < rawHeaders.length; i += 2) {
 		const name = canonicalHeaderName(rawHeaders[i]);
-		if (name === "Host" || name === "Transfer-Encoding" || name in headers) {
+		if (NOT_FORWARDED.has(name) || name in headers) {
 			continue;
 		}
 		headers[name] = rawHeaders[i + 1];

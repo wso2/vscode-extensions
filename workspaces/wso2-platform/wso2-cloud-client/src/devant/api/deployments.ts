@@ -31,6 +31,7 @@ import type {
 } from "@wso2/wso2-platform-core";
 import { segment } from "../../api/path";
 import { BadRequestError, NotSupportedError, isCloudError } from "../../errors";
+import { DEVANT_LABEL } from "../environments";
 import type { DevantHttp } from "./http";
 import { gql } from "./http";
 
@@ -276,7 +277,7 @@ export async function promoteProxyDeployment(http: DevantHttp, params: PromotePr
 function appHost(http: DevantHttp): string {
 	const host = http.deployment.appHost;
 	if (!host) {
-		throw new NotSupportedError("This WSO2 Cloud deployment names no app host, which proxies are deployed through.");
+		throw new NotSupportedError(`This ${DEVANT_LABEL} deployment names no app host, which proxies are deployed through.`);
 	}
 	return host;
 }

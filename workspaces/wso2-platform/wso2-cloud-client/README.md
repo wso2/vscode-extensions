@@ -96,8 +96,22 @@ handed to the editor, as in the cloud editor.
 
 A platform's sessions go only to a request that names it with the scope
 `platform:<name>` (`scopeForPlatform`), beside the `env:` scope: an extension
-that knows only Choreo Cloud is refused, and `onDidRefuseUnawareRequest` on the
-provider tells the host so it can say which extension needs an update.
+that knows only Choreo Cloud is refused. `onDidRefuseUnawareRequest` on the
+provider then tells the host, with the platform's name only, that some
+extension needs an update; it fires for every such request, so the host says
+so once.
+
+A host that passes `backends`:
+
+- reads `cloud` only while `platform` is `CHOREO_CLOUD_PLATFORM` (it throws
+  `platform_mismatch` on another platform) and takes a backend's client from
+  `backendClient(name)`;
+- names the platform (`scopeForPlatform(name)`) among the scopes when it asks
+  for its own session of another platform;
+- drops what it cached for the platform left on `onDidChangePlatform`, as it
+  does for a region on `onDidChangeEnvironment`;
+- fills `platform` in the `PlatformEnvConfig` and `PlatformSession` it
+  exports, and `platformApis` with what it offers for that platform.
 
 Devant's production regions are built in. Another Devant deployment is
 described by the JSON file the variable `WSO2_DEVANT_CONFIG` names.

@@ -33,6 +33,7 @@ import type {
 	IsRepoAuthorizedResp,
 } from "@wso2/wso2-platform-core";
 import { BadRequestError } from "../../errors";
+import { DEVANT_LABEL } from "../environments";
 import type { DevantHttp } from "./http";
 import { gql } from "./http";
 
@@ -102,7 +103,7 @@ export async function obtainGithubToken(http: DevantHttp, params: { code: string
 		`mutation { obtainUserToken(authorizationCode: ${gql(params.code)}) { success message } }`,
 	);
 	if (!data.obtainUserToken?.success) {
-		throw new BadRequestError(`WSO2 Cloud could not obtain a GitHub token: ${data.obtainUserToken?.message || "no reason given"}`);
+		throw new BadRequestError(`${DEVANT_LABEL} could not obtain a GitHub token: ${data.obtainUserToken?.message || "no reason given"}`);
 	}
 }
 

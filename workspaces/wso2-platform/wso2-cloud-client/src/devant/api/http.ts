@@ -26,8 +26,6 @@ import type { Logger } from "../../logger";
 import type { DevantDeployment } from "../environments";
 import { DEVANT_LABEL } from "../environments";
 
-export const DEVANT_SERVICE = DEVANT_LABEL;
-
 /** The GraphQL endpoint most of Devant's control plane is behind. */
 export const PROJECTS_GRAPHQL = "/projects/1.0.0/graphql";
 
@@ -113,7 +111,7 @@ export class DevantHttp {
 			throw graphqlFailure(answer.errors, options.path ?? PROJECTS_GRAPHQL);
 		}
 		if (!answer?.data) {
-			throw new BadRequestError(`${DEVANT_SERVICE} answered the query with no data.`, { path: options.path ?? PROJECTS_GRAPHQL });
+			throw new BadRequestError(`${DEVANT_LABEL} answered the query with no data.`, { path: options.path ?? PROJECTS_GRAPHQL });
 		}
 		return answer.data;
 	}
@@ -129,7 +127,7 @@ export class DevantHttp {
 				userAgent: this.options.userAgent,
 				timeoutMs: this.options.timeoutMs,
 				onUnauthenticated: this.options.onUnauthenticated,
-				serviceName: DEVANT_SERVICE,
+				serviceName: DEVANT_LABEL,
 			});
 			this.clients.set(baseUrl, client);
 		}
@@ -141,9 +139,9 @@ function graphqlFailure(errors: GraphqlError[], path: string): CloudError {
 	const message = errors.map((error) => error.message ?? "unknown error").join("; ");
 	const additional = errors.map((error) => error.extensions?.additionalData).find(Boolean);
 	if (additional && /LIMIT_REACHED|LIMIT_EXCEEDED/.test(additional)) {
-		return new PlanLimitError(`${DEVANT_SERVICE} refused this: ${message}`, { path, apiError: additional, apiMessage: message });
+		return new PlanLimitError(`${DEVANT_LABEL} refused this: ${message}`, { path, apiError: additional, apiMessage: message });
 	}
-	return new BadRequestError(`${DEVANT_SERVICE} refused the query: ${message}`, { path, apiError: additional, apiMessage: message });
+	return new BadRequestError(`${DEVANT_LABEL} refused the query: ${message}`, { path, apiError: additional, apiMessage: message });
 }
 
 /**
@@ -178,7 +176,7 @@ export function errorField(text: string, ...path: string[]): unknown {
 export function orgNumber(orgId: string | number): number {
 	const value = typeof orgId === "number" ? orgId : Number(orgId);
 	if (!Number.isInteger(value)) {
-		throw new BadRequestError(`${orgId} is not a WSO2 Cloud organization id.`);
+		throw new BadRequestError(`${orgId} is not a ${DEVANT_LABEL} organization id.`);
 	}
 	return value;
 }

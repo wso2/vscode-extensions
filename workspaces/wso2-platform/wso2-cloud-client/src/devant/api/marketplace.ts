@@ -31,7 +31,7 @@ import type {
 } from "@wso2/wso2-platform-core";
 import { segment } from "../../api/path";
 import { ServerError } from "../../errors";
-import { DEVANT_SERVICE } from "./http";
+import { DEVANT_LABEL } from "../environments";
 import type { DevantHttp } from "./http";
 import { getEnvs } from "./projects";
 
@@ -207,7 +207,7 @@ export async function getMarketplaceIdl(http: DevantHttp, params: GetMarketplace
 	const content = answer.content ?? "";
 	if (typeof content !== "string") {
 		// The CLI decoded the IDL as a string and failed on anything else.
-		throw new ServerError(`${DEVANT_SERVICE} answered the IDL of ${params.serviceId} with content that is not text.`);
+		throw new ServerError(`${DEVANT_LABEL} answered the IDL of ${params.serviceId} with content that is not text.`);
 	}
 	return { environmentId: goString(answer.environmentId), content, idlType: goString(answer.idlType) };
 }
@@ -284,7 +284,7 @@ export async function registerMarketplaceConnection(http: DevantHttp, params: Re
 	await getEnvs(http, { orgId: params.orgId, orgUuid: params.orgUuid, projectId: params.projectId });
 	const schemaId = service.connectionSchemas?.[0]?.id;
 	if (schemaId === undefined) {
-		throw new ServerError(`${DEVANT_SERVICE} registered ${params.name} with no connection schema to configure.`);
+		throw new ServerError(`${DEVANT_LABEL} registered ${params.name} with no connection schema to configure.`);
 	}
 	await http.rest<unknown>("POST", `${servicePath(service.serviceId)}/connection-schemas/${segment(schemaId)}/config`, {
 		body: { configs: goMap(params.configs, envConfig), message: "" },

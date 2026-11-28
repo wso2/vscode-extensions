@@ -90,6 +90,26 @@ describe("Devant as a platform", () => {
 		assert.equal(devantBackend({ deployment: "dev", env: {} }), undefined);
 	});
 
+	it("stops its local proxies when it is left", () => {
+		const backend = devantBackend({ env: {} });
+		assert.ok(backend);
+		const platform = createPlatformClients({
+			extensionId: "wso2.wso2-integrator",
+			context: { secrets: new FakeSecretStorage(), globalState: new FakeMemento(), subscriptions: [] } as never,
+			fetch: fakeDevant().fetch,
+			backends: [backend],
+			initialPlatform: DEVANT_PLATFORM,
+		});
+		const api = platform.backendClient<DevantClient>(DEVANT_PLATFORM)?.api;
+		assert.ok(api);
+		let stopped = 0;
+		api.dispose = async () => {
+			stopped++;
+		};
+		platform.dispose();
+		assert.equal(stopped, 1);
+	});
+
 	it("signs in through the console, follows the region signed in to, and switches organization", async () => {
 		const fake = fakeDevant();
 		// An organization that never deployed: no pipeline until its region is initialized.

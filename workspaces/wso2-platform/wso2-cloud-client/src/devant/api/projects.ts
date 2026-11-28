@@ -18,6 +18,7 @@
 
 import type { CreateProjectReq, Environment, GetProjectEnvsReq, Project, UpdateProjectReq } from "@wso2/wso2-platform-core";
 import { PlanLimitError } from "../../errors";
+import { DEVANT_LABEL } from "../environments";
 import type { DevantHttp } from "./http";
 import { errorField, gql, orgNumber } from "./http";
 
@@ -59,7 +60,7 @@ export async function createProject(http: DevantHttp, params: CreateProjectReq):
 		{
 			mapStatus: (status, body, text) =>
 				status === 403 && errorField(text, "metadata", "additionalData") === "MAX_PROJECT_LIMIT_REACHED"
-					? new PlanLimitError("The organization has as many projects as its WSO2 Cloud plan allows.", { status, apiMessage: body.message })
+					? new PlanLimitError(`The organization has as many projects as its ${DEVANT_LABEL} plan allows.`, { status, apiMessage: body.message })
 					: undefined,
 		},
 	);

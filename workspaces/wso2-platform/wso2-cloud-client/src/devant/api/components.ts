@@ -44,6 +44,7 @@ import type {
 } from "@wso2/wso2-platform-core";
 import { segment } from "../../api/path";
 import { BadRequestError, ConflictError, NotFoundError, PlanLimitError, UnauthenticatedError } from "../../errors";
+import { DEVANT_LABEL } from "../environments";
 import type { DevantHttp } from "./http";
 import { gql, orgNumber } from "./http";
 
@@ -199,7 +200,7 @@ export async function createComponent(http: DevantHttp, params: CreateComponentR
 		body: componentRequest(params, subPath),
 		mapStatus: (status, body) =>
 			(status === 403 || status === 404) && body.message?.includes("free tier")
-				? new PlanLimitError("The organization has as many components as its WSO2 Cloud plan allows.", { status, apiMessage: body.message })
+				? new PlanLimitError(`The organization has as many components as its ${DEVANT_LABEL} plan allows.`, { status, apiMessage: body.message })
 				: undefined,
 	});
 	const metadata = created?.metadata ?? {};
@@ -234,7 +235,7 @@ export async function deleteComponent(http: DevantHttp, params: DeleteCompReq): 
 	);
 	const answer = data.deleteComponentV2;
 	if (answer?.status === "error") {
-		throw new ConflictError(answer.message || "WSO2 Cloud did not delete the component.", { apiMessage: answer.message });
+		throw new ConflictError(answer.message || `${DEVANT_LABEL} did not delete the component.`, { apiMessage: answer.message });
 	}
 }
 
@@ -291,7 +292,7 @@ export async function updateCodeServer(http: DevantHttp, params: UpdateCodeServe
 	);
 	const image = samples?.data?.images?.find((item) => item.name === "Code Server");
 	if (!image) {
-		throw new NotFoundError("WSO2 Cloud offers no code server image.");
+		throw new NotFoundError(`${DEVANT_LABEL} offers no code server image.`);
 	}
 	const input = [
 		`userId: ${gql(userId)}`,
@@ -610,13 +611,14 @@ async function exists(path: string): Promise<boolean> {
 
 /** Refuses a repository URL with no organization and repository in it. */
 function assertGitUrl(url: string): void {
-	let parts: string[] = [];
+	let path = "";
 	if (url.startsWith("https://") || url.startsWith("http://")) {
-		parts = url.split("/");
+		// What follows the host.
+		path = url.split("/").slice(3).join("/");
 	} else if (url.startsWith("git@")) {
-		parts = (url.split(":")[1] ?? "").split("/");
+		path = url.split(":")[1] ?? "";
 	}
-	if (parts.length < 2) {
+	if (path.split("/").filter(Boolean).length < 2) {
 		throw new BadRequestError(`${url} is not a Git repository URL.`);
 	}
 }
@@ -762,7 +764,7 @@ export async function samplesRegistry(http: DevantHttp, orgUuid: string): Promis
 	});
 	const registered = await find();
 	if (!registered) {
-		throw new NotFoundError("WSO2 Cloud did not register its samples registry for the organization.");
+		throw new NotFoundError(`${DEVANT_LABEL} did not register its samples registry for the organization.`);
 	}
 	return registered;
 }
@@ -771,7 +773,7 @@ export async function samplesRegistry(http: DevantHttp, orgUuid: string): Promis
 async function signedInUserId(http: DevantHttp): Promise<string> {
 	const sub = (await http.claims())?.sub;
 	if (!sub) {
-		throw new UnauthenticatedError("no_session", "Not signed in to WSO2 Cloud.");
+		throw new UnauthenticatedError("no_session", `Not signed in to ${DEVANT_LABEL}.`);
 	}
 	return sub;
 }

@@ -22,7 +22,7 @@ import { LoginError } from "../../errors";
 import type { Logger } from "../../logger";
 import { silentLogger } from "../../logger";
 import type { DevantDeployment, DevantRegion } from "../environments";
-import { DEVANT_REGIONS } from "../environments";
+import { DEVANT_LABEL, DEVANT_REGIONS } from "../environments";
 import type { DevantOrganization, DevantStoredSession } from "./session";
 import { sessionFor, signInFailure, validateUser } from "./session";
 import { exchangeConsoleCode, exchangeForOrganization } from "./tokens";
@@ -105,20 +105,21 @@ export class DevantLogin {
 			const verifier = createVerifier();
 			const callbackUri = await this.options.callback.callbackUri(nonce);
 			const waiting = this.options.callback.waitForCallback(nonce, controller.signal);
-			// Settled either way before it is awaited, so a failure to open the browser leaves no unhandled rejection.
-			waiting.catch(() => undefined);
+			// A cancel or time-out while the editor still asks whether to open the link ends the wait at once;
+			// racing also gives `waiting` a handler meanwhile.
+			const settled = () => undefined;
 			const startRegion = run.region ?? "US";
-			await this.options.openBrowser(this.signInUrl(startRegion, callbackUri, verifier));
+			await Promise.race([this.options.openBrowser(this.signInUrl(startRegion, callbackUri, verifier)), waiting.then(settled, settled)]);
 			const { code, region } = await waiting;
 			// The console names the region signed in to; without it, the one the sign-in started on.
 			const signedInRegion: DevantRegion = region === "EU" || region === "US" ? region : startRegion;
 			return await this.complete(signedInRegion, code, verifier, run.organization, controller.signal);
 		} catch (error) {
 			if (controller.signal.aborted && this.pending !== controller) {
-				throw new LoginError("cancelled", "The WSO2 Cloud sign-in was cancelled.");
+				throw new LoginError("cancelled", `The ${DEVANT_LABEL} sign-in was cancelled.`);
 			}
 			if (controller.signal.aborted) {
-				throw new LoginError("timed_out", "The WSO2 Cloud sign-in did not come back from the browser in time.");
+				throw new LoginError("timed_out", `The ${DEVANT_LABEL} sign-in did not come back from the browser in time.`);
 			}
 			throw error;
 		} finally {
@@ -154,7 +155,7 @@ export class DevantLogin {
 		}
 		const { user, organizations } = await validateUser(deployment, asgardeo.access_token, fetch, signal);
 		if (organizations.length === 0) {
-			throw new LoginError("no_account", "This WSO2 Cloud account belongs to no organization. Sign in to Choreo Cloud instead.");
+			throw new LoginError("no_account", `This ${DEVANT_LABEL} account belongs to no organization. Sign in to Choreo Cloud instead.`);
 		}
 		const org = organizations.find((item) => item.handle === preferred) ?? organizations[0];
 		let tokens: Awaited<ReturnType<typeof exchangeForOrganization>>;
@@ -163,7 +164,7 @@ export class DevantLogin {
 		} catch (error) {
 			throw signInFailure(`getting a token for the organization ${org.name}`, error);
 		}
-		this.logger.info(`Signed in to Devant (${region}) as ${user.userEmail || user.displayName}, organization ${org.handle}`);
+		this.logger.info(`Signed in to Devant (${region}), organization ${org.handle}`);
 		return sessionFor(deployment, tokens, org, { region, user, organizations }, this.now());
 	}
 
