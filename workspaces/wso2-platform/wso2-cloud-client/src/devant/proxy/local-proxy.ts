@@ -316,7 +316,8 @@ class KeyCache {
 export function requestDetails(req: IncomingMessage, body: Buffer, secureHosts: ReadonlySet<string>): RequestDetails {
 	const rawUrl = req.url ?? "/";
 	const domain = domainOf(rawUrl);
-	const isSecure = secureHosts.has(domain);
+	// Host names match whatever their case.
+	const isSecure = secureHosts.has(domain.toLowerCase());
 	let port = splitHostPort(authorityOf(rawUrl))?.port ?? "";
 	if (port === "80" && isSecure) {
 		port = "";
@@ -348,17 +349,17 @@ function pathOf(rawUrl: string): string {
 
 function firstQueryValues(rawUrl: string): Record<string, string> {
 	const queryStart = rawUrl.indexOf("?");
-	const query: Record<string, string> = {};
-	if (queryStart < 0) {
-		return query;
-	}
-	const raw = rawUrl.slice(queryStart + 1).split("#", 1)[0];
-	for (const [key, value] of new URLSearchParams(raw)) {
-		if (!(key in query)) {
-			query[key] = value;
+	// A map, so a parameter named like a member of every object (`constructor`) is one like any other.
+	const query = new Map<string, string>();
+	if (queryStart >= 0) {
+		const raw = rawUrl.slice(queryStart + 1).split("#", 1)[0];
+		for (const [key, value] of new URLSearchParams(raw)) {
+			if (!query.has(key)) {
+				query.set(key, value);
+			}
 		}
 	}
-	return query;
+	return Object.fromEntries(query);
 }
 
 /** Headers of a request that are for this proxy or describe its message, not ones to pass to the bridge. */
@@ -366,15 +367,14 @@ const NOT_FORWARDED = new Set(["Host", "Transfer-Encoding", "Proxy-Authorization
 
 /** Each header's first value, under its canonical name (`Content-Type`), without those in {@link NOT_FORWARDED}. */
 function firstHeaderValues(rawHeaders: readonly string[]): Record<string, string> {
-	const headers: Record<string, string> = {};
+	const headers = new Map<string, string>();
 	for (let i = 0; i + 1 < rawHeaders.length; i += 2) {
 		const name = canonicalHeaderName(rawHeaders[i]);
-		if (NOT_FORWARDED.has(name) || name in headers) {
-			continue;
+		if (!NOT_FORWARDED.has(name) && !headers.has(name)) {
+			headers.set(name, rawHeaders[i + 1]);
 		}
-		headers[name] = rawHeaders[i + 1];
 	}
-	return headers;
+	return Object.fromEntries(headers);
 }
 
 function canonicalHeaderName(name: string): string {

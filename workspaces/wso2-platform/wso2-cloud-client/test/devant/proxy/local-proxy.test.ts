@@ -105,6 +105,26 @@ describe("Devant local proxy", () => {
 		assert.equal(details.path, "/health");
 	});
 
+	it("takes a secure host whatever the case it is written in", async () => {
+		const { port } = await start();
+		await viaProxy(port, "http://SECURE.internal/x");
+		const details = JSON.parse(bridge.received[0].body);
+		assert.equal(details.isSecure, true);
+		assert.equal(details.domain, "SECURE.internal", "the host goes on as the caller wrote it");
+	});
+
+	it("passes on a parameter or header named like a member of every object", async () => {
+		const { port } = await start();
+		await viaProxy(port, "http://a.internal/items?constructor=widget&__proto__=p&tag=x&constructor=again", { headers: { constructor: "c" } });
+		const details = JSON.parse(bridge.received[0].body);
+		assert.deepEqual(Object.entries(details.query), [
+			["constructor", "widget"],
+			["__proto__", "p"],
+			["tag", "x"],
+		]);
+		assert.equal(Object.getOwnPropertyDescriptor(details.headers, "Constructor")?.value, "c");
+	});
+
 	it("refuses a request that names no host in its request line, whatever its Host header says", async () => {
 		const { port } = await start();
 		const answer = await viaProxy(port, "/direct", { method: "POST", body: "x", headers: { host: "plain.internal:9090" } });
