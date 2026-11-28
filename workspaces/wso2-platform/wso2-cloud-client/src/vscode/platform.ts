@@ -115,7 +115,7 @@ export interface PlatformClientsOptions {
 	onUnauthenticated?: (error: UnauthenticatedError) => void;
 	/** For tests: where the token comes from instead of the browser or the environment. */
 	tokenSource?: TokenSource;
-	/** Platforms to offer beside Choreo Cloud. None are offered in an editor whose environment or token is fixed. */
+	/** Platforms to offer beside Choreo Cloud. None are offered in an editor started with a token, or when `environment` or `tokenSource` is given. */
 	backends?: readonly PlatformBackend[];
 	/** The platform to start on; the one last switched to when absent, else Choreo Cloud. */
 	initialPlatform?: string;
@@ -147,7 +147,7 @@ export interface PlatformClients extends vscode.Disposable {
 	readonly auth: WSO2CloudAuthenticationProvider;
 	/** The key the provider's sessions carry; the host's exported API answers only to it. */
 	readonly apiKeys: ApiKeys;
-	/** Set when sign-in happens in the browser; absent in a cloud editor started with a token. */
+	/** Choreo Cloud's browser sign-in; absent on another platform, and in a cloud editor started with a token. */
 	readonly login?: LoginFlow;
 	/** The URI receiver to feed from the extension's `handleUri`, when the sign-in comes back that way. */
 	readonly uriReceiver?: UriCallbackSink;
@@ -263,8 +263,7 @@ class SwitchablePlatformClients implements PlatformClients {
 		this.backends = platformPinned ? [] : (options.backends ?? []).filter((backend) => backend.name !== CHOREO_CLOUD_PLATFORM);
 		this.platforms = [{ name: CHOREO_CLOUD_PLATFORM, label: "Choreo Cloud" }, ...this.backends.map(({ name, label }) => ({ name, label }))];
 
-		const initial = this.backendNamed(options.initialPlatform ?? this.savedPlatform());
-		this.active = initial ? this.buildBackend(initial) : this.buildBuiltin(this.startingRegion());
+		this.active = this.startOn(this.backendNamed(options.initialPlatform ?? this.savedPlatform()));
 		this.forwardSessionEvents();
 
 		this.auth = new WSO2CloudAuthenticationProvider({ ...this.active.providerRegion(), apiKeys: this.apiKeys, logger: this.logger });
@@ -385,6 +384,18 @@ class SwitchablePlatformClients implements PlatformClients {
 		const reported = this.auth.useRegion(next.providerRegion());
 		previous.dispose();
 		return reported;
+	}
+
+	/** The pieces to start with: `backend`'s, or Choreo Cloud's when there is none or it cannot be built. */
+	private startOn(backend: PlatformBackend | undefined): ActivePlatform {
+		if (backend) {
+			try {
+				return this.buildBackend(backend);
+			} catch (error) {
+				this.logger.error(`${backend.label} could not be started, so Choreo Cloud is in use: ${errorMessage(error)}`, error);
+			}
+		}
+		return this.buildBuiltin(this.startingRegion());
 	}
 
 	/** Choreo Cloud's region in use: the one last switched to, when chosen under the environment the settings name now. */
