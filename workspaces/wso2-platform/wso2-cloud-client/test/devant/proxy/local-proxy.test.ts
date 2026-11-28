@@ -238,6 +238,77 @@ describe("Devant local proxy", () => {
 		assert.equal(bridge.received.length, 0);
 	});
 
+	it("keeps what is addressed to the proxy itself from the bridge", async () => {
+		const { port } = await start();
+		await viaProxy(port, "http://a.internal/x", {
+			headers: { "proxy-authorization": "Basic c2VjcmV0", "proxy-connection": "keep-alive", authorization: "Bearer for-the-service" },
+		});
+		const { headers } = JSON.parse(bridge.received[0].body);
+		assert.equal(headers["Proxy-Authorization"], undefined);
+		assert.equal(headers["Proxy-Connection"], undefined);
+		assert.equal(headers.Authorization, "Bearer for-the-service");
+	});
+
+	/** Holds the bridge's answers back, and says once a call to it was dropped. */
+	function heldBridge(): { dropped: Promise<void> } {
+		let drop: () => void = () => undefined;
+		const dropped = new Promise<void>((resolve) => {
+			drop = resolve;
+		});
+		bridge.answer = (_request, res) => res.once("close", drop);
+		return { dropped };
+	}
+
+	const bridgeCalled = async () => {
+		while (bridge.received.length === 0) {
+			await new Promise((resolve) => setTimeout(resolve, 2));
+		}
+	};
+
+	it("abandons the call to the bridge when the caller hangs up", async () => {
+		const { dropped } = heldBridge();
+		const { port } = await start();
+		const req = request({ host: "127.0.0.1", port, path: "http://a.internal/slow", agent: false });
+		req.on("error", () => undefined);
+		req.end();
+		await bridgeCalled();
+		req.destroy();
+		await dropped;
+	});
+
+	it("ends open connections and calls in flight when closed", async () => {
+		const { dropped } = heldBridge();
+		const started = await start();
+		const pending = viaProxy(started.port, "http://a.internal/slow");
+		pending.catch(() => undefined);
+		await bridgeCalled();
+		await started.close();
+		proxy = undefined;
+		await assert.rejects(pending);
+		await dropped;
+	});
+
+	it("fetches one new key for requests the bridge refused at the same time", async () => {
+		bridge.answer = (request, res) =>
+			request.headers["api-key"] === "key-1"
+				? json(res, 401, { message: "Invalid Credentials" })
+				: json(res, 200, { request_id: "", status_code: 200, headers: {}, body: "ok" });
+		const { port } = await start({
+			fetchApiKey: async () => {
+				keyFetches++;
+				const key = `key-${keyFetches}`;
+				await new Promise((resolve) => setTimeout(resolve, 20));
+				return { apiKey: key, validityTime: 3600 };
+			},
+		});
+		const answers = await Promise.all([1, 2, 3].map((n) => viaProxy(port, `http://a.internal/${n}`)));
+		assert.deepEqual(
+			answers.map((answer) => answer.status),
+			[200, 200, 200],
+		);
+		assert.equal(keyFetches, 2);
+	});
+
 	it("refuses connections once closed", async () => {
 		const started = await start();
 		const { port } = started;

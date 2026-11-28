@@ -39,6 +39,12 @@ const OPTIONAL_FIELDS = [
 	"subscriptionBillingProviderStatus",
 ] as const;
 
+/** The organization with the id, among `known` or, when none are given, among those the organization service lists. */
+export async function findOrganization<T extends OrganizationRef>(http: DevantHttp, orgId: string, known?: readonly T[]): Promise<T | undefined> {
+	const organizations = known ?? (await http.rest<T[] | null>("GET", ORGS_PATH)) ?? [];
+	return organizations.find((item) => String(item.id) === String(orgId));
+}
+
 /**
  * The organization's subscriptions from the billing service (`cloudType` defaults to `choreo`). The billing service
  * takes the organization's UUID, found among `organizations` (the session's) or, when none are given, among those the
@@ -53,8 +59,7 @@ export async function getSubscriptions(
 	if (!billing) {
 		throw new NotSupportedError("This Devant deployment names no billing service.");
 	}
-	const known = organizations ?? (await http.rest<OrganizationRef[] | null>("GET", ORGS_PATH)) ?? [];
-	const org = known.find((item) => String(item.id) === params.orgId);
+	const org = await findOrganization(http, params.orgId, organizations);
 	if (!org) {
 		throw new NotFoundError(`organization with id ${params.orgId} not found`);
 	}
