@@ -76,7 +76,7 @@ export async function addConnectionEnvs(
 			const name = entry.envVariableName;
 			if (entry.value !== "") {
 				if (item.schemaName.toLowerCase().includes("organization") && entry.key === "ServiceURL" && entry.value.startsWith("https://")) {
-					into.secureHosts.add(domainOf(entry.value));
+					into.secureHosts.add(domainOf(entry.value).toLowerCase());
 					envVars[name] = entry.value.replace("https://", "http://");
 				} else {
 					envVars[name] = entry.value;
