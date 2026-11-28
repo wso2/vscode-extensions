@@ -19,7 +19,7 @@
 import type { FetchLike } from "../../api/http";
 import { RefreshInterruptedError } from "../../auth/session-manager";
 import type { TokenResponse } from "../../auth/token-endpoint";
-import { exchangeCode, requestTokens } from "../../auth/token-endpoint";
+import { exchangeCode, refreshTokens, requestTokens } from "../../auth/token-endpoint";
 import type { DevantDeployment } from "../environments";
 
 const TOKEN_EXCHANGE_GRANT = "urn:ietf:params:oauth:grant-type:token-exchange";
@@ -78,10 +78,7 @@ export async function refreshOrganizationTokens(
 	fetch: FetchLike,
 	signal?: AbortSignal,
 ): Promise<TokenResponse> {
-	const refreshed = await requestTokens(
-		{ tokenEndpoint: deployment.stsTokenUrl, clientId: deployment.stsClientId, fetch, signal },
-		{ grant_type: "refresh_token", client_id: deployment.stsClientId, refresh_token: refreshToken },
-	);
+	const refreshed = await refreshTokens({ tokenEndpoint: deployment.stsTokenUrl, clientId: deployment.stsClientId, fetch, signal, refreshToken });
 	let exchanged: TokenResponse;
 	try {
 		exchanged = await exchangeForOrganization(deployment, refreshed.access_token, orgHandle, fetch, signal);
