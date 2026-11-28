@@ -77,12 +77,24 @@ export async function validateUser(
 	} catch (error) {
 		throw new NetworkError("Devant's user service could not be reached.", { cause: error });
 	}
-	const text = await response.text().catch(() => "");
-	let body: Record<string, unknown> = {};
+	let text: string;
 	try {
-		body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+		text = await response.text();
+	} catch (error) {
+		throw new NetworkError("The answer of Devant's user service could not be read.", { cause: error });
+	}
+	let body: Record<string, unknown> = {};
+	let readable = true;
+	try {
+		const parsed: unknown = JSON.parse(text);
+		readable = !!parsed && typeof parsed === "object";
+		body = readable ? (parsed as Record<string, unknown>) : {};
 	} catch {
-		body = {};
+		readable = false;
+	}
+	if (response.ok && !readable) {
+		// Not an account with no organization: the answer is not the user service's.
+		throw new LoginError("provider_error", "Devant's user service answered something other than an account.", { status: response.status });
 	}
 	if (!response.ok) {
 		if (body.code === 1003) {

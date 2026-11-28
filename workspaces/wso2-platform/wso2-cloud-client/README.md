@@ -84,6 +84,26 @@ context.subscriptions.push(
 
 Without it, a sign-in that comes back by URI waits until it times out.
 
+## Other platforms
+
+`createPlatformClients({ backends })` offers other platforms beside Choreo
+Cloud; `switchPlatform(name)` moves between them while the editor runs, as
+`switchEnvironment` moves between production's regions, and each keeps its own
+session. None is offered when an environment, a token source or a token is
+handed to the editor, as in the cloud editor.
+
+A host that passes `backends`:
+
+- reads `cloud` only while `platform` is `CHOREO_CLOUD_PLATFORM` (it throws
+  `platform_mismatch` on another platform) and takes a backend's client from
+  `backendClient(name)`;
+- names the platform (`scopeForPlatform(name)`) among the scopes when it asks
+  for its own session of another platform;
+- drops what it cached for the platform left on `onDidChangePlatform`, as it
+  does for a region on `onDidChangeEnvironment`;
+- fills `platform` in the `PlatformEnvConfig` and `PlatformSession` it
+  exports, and `platformApis` with what it offers for that platform.
+
 ## Environments
 
 The environment, `prod`, `prod-eu`, `stage` or `dev`, is the first of these
