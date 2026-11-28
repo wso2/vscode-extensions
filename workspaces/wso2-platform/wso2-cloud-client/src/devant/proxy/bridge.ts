@@ -19,6 +19,7 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import type { ComponentEP, DeploymentTrack, Environment, GetTestKeyResp } from "@wso2/wso2-platform-core";
+import type { PollOptions } from "../../api/wait";
 import { poll } from "../../api/wait";
 import { BadRequestError, ConflictError, NotFoundError, ServerError, TimeoutError } from "../../errors";
 import { getTestKey } from "../api/apim";
@@ -70,6 +71,8 @@ export interface BridgeWaitOptions {
 	pollIntervalMs?: number;
 	readyTimeoutMs?: number;
 	signal?: AbortSignal;
+	/** For tests; a real timer when absent. */
+	sleep?: PollOptions["sleep"];
 }
 
 export interface Bridge {
@@ -96,7 +99,7 @@ export async function listProjectComponents(http: DevantHttp, orgHandle: string,
 
 /**
  * Finds the project's bridge component, or creates it, and has it deployed in the environment with every endpoint
- * active, polling until it is. Answers the bridge's endpoints.
+ * of that environment active, polling until it is. Answers the bridge's endpoints.
  */
 export async function provisionBridge(http: DevantHttp, target: BridgeTarget, options: BridgeWaitOptions = {}): Promise<Bridge> {
 	const { org, projectId, env } = target;
@@ -139,8 +142,9 @@ export async function provisionBridge(http: DevantHttp, target: BridgeTarget, op
 		envId: env.id,
 	};
 	const deployment = await readDeployment(http, statusReq);
-	const active = endpoints.filter((endpoint) => endpoint.state === "Active").length;
-	if (endpointsCreated || deployment?.deploymentStatusV2 !== "ACTIVE" || active < endpoints.length) {
+	// Another environment's endpoints are not this run's: one that is down there neither redeploys nor fails it.
+	const here = (list: readonly ComponentEP[]) => list.filter((endpoint) => endpoint.environmentId === env.id);
+	if (endpointsCreated || deployment?.deploymentStatusV2 !== "ACTIVE" || here(endpoints).some((endpoint) => endpoint.state !== "Active")) {
 		checkAborted(options.signal);
 		await deployBridgeImage(http, component.id, releaseId);
 		const deadline = Date.now() + (options.readyTimeoutMs ?? DEFAULT_BRIDGE_READY_TIMEOUT_MS);
@@ -148,7 +152,7 @@ export async function provisionBridge(http: DevantHttp, target: BridgeTarget, op
 			intervalMs: options.pollIntervalMs ?? DEFAULT_BRIDGE_POLL_INTERVAL_MS,
 			timeoutMs: Math.max(deadline - Date.now(), 0),
 			signal: options.signal,
-			sleep: delay,
+			sleep: options.sleep,
 			describe: () => describe,
 		});
 		await poll(async () => {
@@ -162,14 +166,14 @@ export async function provisionBridge(http: DevantHttp, target: BridgeTarget, op
 				componentId: component.id,
 				deploymentTrackId: track.id,
 			});
-			const failed = current.find((endpoint) => endpoint.state === "Error");
+			const failed = here(current).find((endpoint) => endpoint.state === "Error");
 			if (failed) {
 				const reason = failed.stateReason ?? { message: "", details: "", code: "", workerId: "" };
 				throw new ServerError(`${reason.message}, Details:${reason.details}, Code:${reason.code}, WorkerId:${reason.workerId} `);
 			}
 			// An endpoint just created may not be listed yet: an empty list is not a bridge that is up.
-			const listed = current.some((endpoint) => endpoint.environmentId === env.id && endpoint.type === "REST");
-			return { done: listed && current.every((endpoint) => endpoint.state === "Active"), value: current };
+			const listed = here(current).some((endpoint) => endpoint.type === "REST");
+			return { done: listed && here(current).every((endpoint) => endpoint.state === "Active"), value: current };
 		}, waitOptions("The bridge component's endpoints"));
 	}
 	return { component, endpoints, components };
@@ -302,23 +306,6 @@ function checkAborted(signal: AbortSignal | undefined): void {
 }
 
 /** Waits `ms`, or less when `signal` aborts. */
-function delay(ms: number, signal?: AbortSignal): Promise<void> {
-	if (signal?.aborted) {
-		return Promise.resolve();
-	}
-	return new Promise((resolve) => {
-		const onAbort = () => {
-			clearTimeout(timer);
-			resolve();
-		};
-		const timer = setTimeout(() => {
-			signal?.removeEventListener("abort", onAbort);
-			resolve();
-		}, ms);
-		signal?.addEventListener("abort", onAbort, { once: true });
-	});
-}
-
 function base64(text: string): string {
 	return Buffer.from(text, "utf8").toString("base64");
 }
