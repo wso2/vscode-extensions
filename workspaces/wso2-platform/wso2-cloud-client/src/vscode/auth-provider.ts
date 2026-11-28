@@ -66,9 +66,9 @@ export interface AuthProviderRegion {
 	resolveOrg?: (session: StoredSession) => Promise<OrgInfo>;
 	/**
 	 * The platform the region's sessions are for, when it is not the default one. Its sessions then go only to a
-	 * request that names it ({@link scopeForPlatform}) along with an environment, and a request naming another
-	 * platform gets none of the default's: an extension that knows only the default platform never gets a key to
-	 * another one.
+	 * request that names it ({@link scopeForPlatform}), with or without an environment, and a request naming
+	 * another platform gets none of the default's: an extension that knows only the default platform never gets a
+	 * key to another one.
 	 */
 	platform?: string;
 }
