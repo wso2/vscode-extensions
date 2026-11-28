@@ -18,7 +18,7 @@
 
 import { readFileSync } from "node:fs";
 import type { CloudEnvName, CloudEnvironment } from "../config/environments";
-import { ENVIRONMENTS } from "../config/environments";
+import { ENVIRONMENTS, assertSecureUrl } from "../config/environments";
 import { BadRequestError, errorMessage } from "../errors";
 
 /** The regions Devant runs in; a person's organizations live in one of them. */
@@ -168,12 +168,25 @@ export function devantDeployment(
 	env: NodeJS.ProcessEnv = process.env,
 ): Readonly<Record<DevantRegion, DevantDeployment>> | undefined {
 	const deployment = name === "prod-eu" ? "prod" : name;
-	const file = env[DEVANT_CONFIG_VAR]?.trim();
-	if (file) {
-		return readDeploymentFile(file, deployment);
+	if (deployment === "prod") {
+		return DEVANT_PRODUCTION;
 	}
-	return deployment === "prod" ? DEVANT_PRODUCTION : undefined;
+	const file = env[DEVANT_CONFIG_VAR]?.trim();
+	return file ? readDeploymentFile(file, deployment) : undefined;
 }
+
+/** The members of a deployment's description that are addresses tokens or the sign-in go to. */
+const URL_KEYS = [
+	"consoleUrl",
+	"asgardeoTokenUrl",
+	"apiHost",
+	"stsTokenUrl",
+	"apimPublisherUrl",
+	"billingUrl",
+	"sysApiPrefixUrl",
+	"appHost",
+	"copilotUrl",
+] as const;
 
 function readDeploymentFile(file: string, deployment: CloudEnvName): Readonly<Record<DevantRegion, DevantDeployment>> {
 	let parsed: Record<string, Record<string, unknown>>;
@@ -196,6 +209,15 @@ function readDeploymentFile(file: string, deployment: CloudEnvName): Readonly<Re
 		for (const key of ["consoleUrl", "asgardeoTokenUrl", "asgardeoClientId", "apiHost", "stsTokenUrl", "stsClientId"] as const) {
 			if (typeof entry[key] !== "string" || !entry[key]) {
 				throw new BadRequestError(`${file} gives the ${region} region no ${key}.`);
+			}
+		}
+		for (const key of URL_KEYS) {
+			if (entry[key]) {
+				try {
+					assertSecureUrl(`${region} ${key}`, entry[key]);
+				} catch (error) {
+					throw new BadRequestError(`${file} cannot be used: ${errorMessage(error)}`);
+				}
 			}
 		}
 		regions[region] = entry;
