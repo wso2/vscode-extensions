@@ -97,19 +97,19 @@ export class UnauthenticatedError extends CloudError {
 	}
 }
 
-/** What to tell the person for each way the session can be refused. */
-function unauthenticatedMessage(reason: UnauthenticatedReason): string {
+/** What to tell the person for each way the session of `service` can be refused. */
+export function unauthenticatedMessage(reason: UnauthenticatedReason, service = "Choreo Cloud"): string {
 	switch (reason) {
 		case "no_session":
-			return "Not signed in to Choreo Cloud.";
+			return `Not signed in to ${service}.`;
 		case "session_expired":
-			return "The Choreo Cloud session has expired. Sign in again.";
+			return `The ${service} session has expired. Sign in again.`;
 		case "rejected":
-			return "Choreo Cloud rejected the session's token. Sign in again.";
+			return `${service} rejected the session's token. Sign in again.`;
 		case "injected_token_expired":
 			return "The token this editor was started with has expired.";
 		case "api_key_invalid":
-			return "The Choreo Cloud session this was connected with has changed. Get the session again and reconnect.";
+			return `The ${service} session this was connected with has changed. Get the session again and reconnect.`;
 	}
 }
 

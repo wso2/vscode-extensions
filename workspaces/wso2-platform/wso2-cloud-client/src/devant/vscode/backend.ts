@@ -128,15 +128,16 @@ function buildDevant(host: PlatformBackendHost, deployments: Readonly<Record<Dev
 	};
 	// Organizations whose region was looked at in this window, or is being looked at; one that failed is tried again.
 	const initialized = new Set<string>();
-	// The organization the proxies running were started for; they stop when the session leaves it.
+	// The person and organization the proxies running were started for; they stop when the session is no longer theirs.
 	let proxiesFor: string | undefined;
 	let settled: Promise<void> = Promise.resolve();
 	const refollow = () => {
 		settled = current().then(
 			(session) => {
 				follow(session);
-				if (session?.org.handle !== proxiesFor) {
-					proxiesFor = session?.org.handle;
+				const holder = session && `${session.account.id}|${session.org.handle}`;
+				if (holder !== proxiesFor) {
+					proxiesFor = holder;
 					void client.api.stopProxies().catch((error) => logger.warn(`The local proxies did not all stop: ${errorMessage(error)}`));
 				}
 				if (session && !initialized.has(session.org.handle)) {

@@ -46,9 +46,9 @@ export function scopeForOrg(handle: string): string {
 	return `org:${handle}`;
 }
 
-/** The scope that names the platform a session is for, when it is not the default one. */
 const PLATFORM_SCOPE_PREFIX = "platform:";
 
+/** The scope that names the platform a session is for, when it is not the default one. */
 export function scopeForPlatform(platform: string): string {
 	return `${PLATFORM_SCOPE_PREFIX}${platform}`;
 }

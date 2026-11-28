@@ -18,12 +18,13 @@
 
 import assert from "node:assert/strict";
 import { LoginError } from "../../src";
+import { DevantLogin } from "../../src/devant";
 import type { DevantClient } from "../../src/devant/vscode";
-import { DEVANT_PLATFORM, DEVANT_REGION_STATE_KEY, DevantUriReceiver, devantBackend } from "../../src/devant/vscode";
-import { createPlatformClients, scopeForPlatform } from "../../src/vscode";
+import { DEVANT_PLATFORM, DEVANT_REGION_STATE_KEY, DEVANT_SESSION_NAMESPACE, DevantUriReceiver, devantBackend } from "../../src/devant/vscode";
+import { SecretStorageSessionStore, createPlatformClients, scopeForPlatform } from "../../src/vscode";
 import { FakeSecretStorage, Uri, resetVscode, state } from "../doubles/vscode";
 import { rejection } from "../support";
-import { EU, US, fakeDevant } from "./fake-devant";
+import { EU, ManualCallback, US, fakeDevant } from "./fake-devant";
 
 class FakeMemento {
 	readonly values = new Map<string, unknown>();
@@ -108,6 +109,46 @@ describe("Devant as a platform", () => {
 		};
 		platform.dispose();
 		assert.equal(stopped, 1);
+	});
+
+	it("stops its local proxies when the session becomes another person's, the organization unchanged", async () => {
+		const fake = fakeDevant();
+		const callback = new ManualCallback();
+		const signingIn = new DevantLogin({ deployments: { US, EU }, fetch: fake.fetch, callback, openBrowser: async () => undefined }).run();
+		await callback.send({ code: "code-1", region: "US" });
+		const session = await signingIn;
+		const secrets = new FakeSecretStorage();
+		await new SecretStorageSessionStore(secrets as never, DEVANT_SESSION_NAMESPACE).save(session);
+		const backend = devantBackend({ env: {} });
+		assert.ok(backend);
+		const platform = createPlatformClients({
+			extensionId: "wso2.wso2-integrator",
+			context: { secrets, globalState: new FakeMemento(), subscriptions: [] } as never,
+			fetch: fake.fetch,
+			backends: [backend],
+			initialPlatform: DEVANT_PLATFORM,
+		});
+		try {
+			const api = platform.backendClient<DevantClient>(DEVANT_PLATFORM)?.api;
+			assert.ok(api);
+			let stops = 0;
+			api.stopProxies = async () => {
+				stops++;
+			};
+			const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+			await settle();
+			const before = stops;
+
+			await platform.sessions.setSession({ ...session, tokens: { ...session.tokens, accessToken: "refreshed" } });
+			await settle();
+			assert.equal(stops, before, "the same person's session, refreshed, keeps them");
+
+			await platform.sessions.setSession({ ...session, account: { ...session.account, id: "someone-else" } });
+			await settle();
+			assert.equal(stops, before + 1);
+		} finally {
+			platform.dispose();
+		}
 	});
 
 	it("signs in through the console, follows the region signed in to, and switches organization", async () => {

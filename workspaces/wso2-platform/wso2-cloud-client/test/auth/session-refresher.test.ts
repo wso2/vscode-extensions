@@ -102,6 +102,13 @@ describe("SessionManager with another identity provider's refresher", () => {
 		assert.deepEqual(issuer.revoked, []);
 	});
 
+	it("names its own service when it refuses, not Choreo Cloud", async () => {
+		const manager = new SessionManager({ env, store: new InMemorySessionStore(), fetch: new FakeIssuer().fetch, serviceName: "Other Cloud" });
+		assert.equal(((await rejection(manager.getAccessToken())) as CloudError).message, "Not signed in to Other Cloud.");
+		const plain = new SessionManager({ env, store: new InMemorySessionStore(), fetch: new FakeIssuer().fetch });
+		assert.equal(((await rejection(plain.getAccessToken())) as CloudError).message, "Not signed in to Choreo Cloud.");
+	});
+
 	it("ends the session when the refresher's provider refuses the refresh token", async () => {
 		let t = start.getTime();
 		const now = () => new Date(t);
