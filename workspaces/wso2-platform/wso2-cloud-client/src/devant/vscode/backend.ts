@@ -143,10 +143,18 @@ function buildDevant(host: PlatformBackendHost, deployments: Readonly<Record<Dev
 				if (session && !initialized.has(session.org.handle)) {
 					const handle = session.org.handle;
 					initialized.add(handle);
-					void initOrganization(http, session).catch((error) => {
-						initialized.delete(handle);
-						logger.debug(`The organization's region was not initialized: ${errorMessage(error)}`);
-					});
+					const stillInUse = async () => (await current())?.org.handle === handle;
+					void initOrganization(http, session, stillInUse).then(
+						(done) => {
+							if (!done) {
+								initialized.delete(handle);
+							}
+						},
+						(error) => {
+							initialized.delete(handle);
+							logger.debug(`The organization's region was not initialized: ${errorMessage(error)}`);
+						},
+					);
 				}
 			},
 			(error) => logger.warn(`The session could not be read: ${errorMessage(error)}`),
@@ -236,14 +244,22 @@ function buildDevant(host: PlatformBackendHost, deployments: Readonly<Record<Dev
  * An organization that never deployed has no deployment pipeline until its region is initialized, which the editor
  * does on the organization's first use, as the Choreo CLI did.
  */
-async function initOrganization(http: DevantHttp, session: DevantStoredSession): Promise<void> {
+async function initOrganization(http: DevantHttp, session: DevantStoredSession, stillInUse: () => Promise<boolean>): Promise<boolean> {
 	const uuid = session.org.uuid;
 	if (!uuid) {
-		return;
+		return true;
 	}
 	const base = `/devops/1.0.0/api/v1/organizations/${segment(uuid)}`;
+	// A call goes out with the token of the session in use then, so none is made for an organization since left.
+	if (!(await stillInUse())) {
+		return false;
+	}
 	const pipelines = await http.rest<{ data?: unknown[] | null } | null>("GET", `${base}/deployment-pipelines`);
 	if (pipelines?.data && pipelines.data.length === 0) {
+		if (!(await stillInUse())) {
+			return false;
+		}
 		await http.text("POST", `${base}/projects/init`, { body: { region: session.devant.region } });
 	}
+	return true;
 }

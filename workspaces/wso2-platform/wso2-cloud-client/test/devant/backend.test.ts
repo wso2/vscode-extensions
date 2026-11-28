@@ -151,6 +151,56 @@ describe("Devant as a platform", () => {
 		}
 	});
 
+	it("does not initialize an organization the session has left before its pipelines were read", async () => {
+		const fake = fakeDevant();
+		const callback = new ManualCallback();
+		const signingIn = new DevantLogin({ deployments: { US, EU }, fetch: fake.fetch, callback, openBrowser: async () => undefined }).run();
+		await callback.send({ code: "code-1", region: "US" });
+		const session = await signingIn;
+		const secrets = new FakeSecretStorage();
+		await new SecretStorageSessionStore(secrets as never, DEVANT_SESSION_NAMESPACE).save(session);
+
+		const initialized: string[] = [];
+		let release: () => void = () => undefined;
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const fetch = async (input: string, init?: RequestInit): Promise<Response> => {
+			const { pathname } = new URL(input);
+			if (pathname.endsWith("/deployment-pipelines")) {
+				if (pathname.includes("uuid-acme")) {
+					await held;
+				}
+				return Response.json({ data: [] });
+			}
+			if (pathname.endsWith("/projects/init")) {
+				initialized.push(pathname.split("/").at(-3) ?? "");
+				return new Response("{}");
+			}
+			return fake.fetch(input, init);
+		};
+		const backend = devantBackend({ env: {} });
+		assert.ok(backend);
+		const platform = createPlatformClients({
+			extensionId: "wso2.wso2-integrator",
+			context: { secrets, globalState: new FakeMemento(), subscriptions: [] } as never,
+			fetch,
+			backends: [backend],
+			initialPlatform: DEVANT_PLATFORM,
+		});
+		try {
+			const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
+			await settle();
+			await platform.sessions.setSession({ ...session, org: { ...session.org, id: "102", handle: "beta", name: "Beta", uuid: "uuid-beta" } });
+			await settle();
+			release();
+			await settle();
+			assert.deepEqual(initialized, ["uuid-beta"]);
+		} finally {
+			platform.dispose();
+		}
+	});
+
 	it("signs in through the console, follows the region signed in to, and switches organization", async () => {
 		const fake = fakeDevant();
 		// An organization that never deployed: no pipeline until its region is initialized.
@@ -202,8 +252,12 @@ describe("Devant as a platform", () => {
 			const call = fake.last("POST /projects/1.0.0/graphql");
 			assert.equal(call?.url.host, "apis.eu.choreo.dev", "the API follows the region signed in to");
 			assert.equal(call?.headers.authorization, `Bearer ${(await platform.sessions.current())?.tokens.accessToken}`);
-			const init = fake.last(/^POST \/devops\/1\.0\.0\/api\/v1\/organizations\/uuid-acme\/projects\/init/);
-			assert.deepEqual(init?.body, { region: "EU" }, "the organization's region is initialized on its first use");
+			// Runs beside the first calls, not before them.
+			const initCall = /^POST \/devops\/1\.0\.0\/api\/v1\/organizations\/uuid-acme\/projects\/init/;
+			for (let i = 0; i < 100 && !fake.last(initCall); i++) {
+				await new Promise((resolve) => setTimeout(resolve, 2));
+			}
+			assert.deepEqual(fake.last(initCall)?.body, { region: "EU" }, "the organization's region is initialized on its first use");
 			assert.ok(await secrets.get("wso2-cloud.devant.session.prod"), "Devant's session is kept apart from Choreo Cloud's");
 			assert.equal(await secrets.get("wso2-cloud.session.prod"), undefined);
 
