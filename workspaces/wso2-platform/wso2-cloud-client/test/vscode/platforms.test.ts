@@ -28,7 +28,7 @@ import {
 	createPlatformClients,
 	scopeForPlatform,
 } from "../../src/vscode";
-import { StaticTokenSource } from "../doubles";
+import { StaticTokenSource, unsignedJwt } from "../doubles";
 import { FakeSecretStorage, resetVscode } from "../doubles/vscode";
 import { rejection } from "../support";
 
@@ -43,6 +43,23 @@ const VARS = [
 	"WSO2_CLOUD_TOKEN",
 	"WSO2_CLOUD_TOKEN_FILE",
 ];
+
+/** Secret storage whose reads can be held back, to stop a switch part-way. */
+class HeldSecretStorage extends FakeSecretStorage {
+	private gate: Promise<void> = Promise.resolve();
+	release: () => void = () => undefined;
+	hold(): void {
+		this.gate = new Promise((resolve) => {
+			this.release = resolve;
+		});
+	}
+	override async get(key: string): Promise<string | undefined> {
+		await this.gate;
+		return super.get(key);
+	}
+}
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 class FakeMemento {
 	readonly values = new Map<string, unknown>();
@@ -79,10 +96,19 @@ class OtherPlatform implements PlatformBackend {
 	readonly label = "Other Cloud";
 	builds = 0;
 	disposals = 0;
+	cancels = 0;
+	/** What the bundle built last was given, to report a rejected token as its client would. */
+	host?: Parameters<PlatformBackend["build"]>[0];
 	private moveTo?: (environment: CloudEnvironment) => void;
+
+	constructor(private readonly failure?: Error) {}
 
 	build(host: Parameters<PlatformBackend["build"]>[0]): PlatformBundle {
 		this.builds++;
+		if (this.failure) {
+			throw this.failure;
+		}
+		this.host = host;
 		let environment = OTHER_US;
 		const listeners = new Set<(environment: CloudEnvironment) => void>();
 		const sessions = new SessionManager({
@@ -106,7 +132,9 @@ class OtherPlatform implements PlatformBackend {
 			tokenSource,
 			client: { platform: "other" },
 			providerRegion: () => ({ env: environment, sessions, tokenSource }),
-			cancelLogin: () => undefined,
+			cancelLogin: () => {
+				this.cancels++;
+			},
 			onDidChangeEnvironment: (listener) => {
 				listeners.add(listener);
 				return () => listeners.delete(listener);
@@ -239,24 +267,181 @@ describe("platforms beside Choreo Cloud", () => {
 	});
 
 	it("offers no other platform when Choreo Cloud's token or environment is fixed", () => {
+		const fixed: Record<string, () => Partial<Parameters<typeof createPlatformClients>[0]>> = {
+			"a token source handed in": () => ({ tokenSource: new StaticTokenSource("token") }),
+			"an environment handed in": () => ({ environment: ENVIRONMENTS.prod }),
+			"a token the editor was started with": () => {
+				process.env.WSO2_CLOUD_TOKEN = unsignedJwt({ iss: ENVIRONMENTS.prod.issuer, sub: "u", exp: Math.floor(Date.now() / 1000) + 3600 });
+				return {};
+			},
+		};
+		for (const [what, options] of Object.entries(fixed)) {
+			const other = new OtherPlatform();
+			const platform = createPlatformClients({
+				extensionId: "wso2.wso2-integrator",
+				context: context(new FakeSecretStorage(), new FakeMemento()),
+				backends: [other],
+				initialPlatform: "other",
+				...options(),
+			});
+			try {
+				assert.equal(platform.platform, CHOREO_CLOUD_PLATFORM, what);
+				assert.deepEqual(
+					platform.platforms.map((p) => p.name),
+					[CHOREO_CLOUD_PLATFORM],
+					what,
+				);
+				assert.equal(other.builds, 0, what);
+			} finally {
+				platform.dispose();
+			}
+		}
+	});
+
+	it("still offers other platforms when only a variable fixes the environment", () => {
+		process.env.WSO2_CLOUD_ENV = "prod";
+		const platform = createPlatformClients({
+			extensionId: "wso2.wso2-integrator",
+			context: context(new FakeSecretStorage(), new FakeMemento()),
+			backends: [new OtherPlatform()],
+			initialPlatform: "other",
+		});
+		try {
+			assert.equal(platform.platform, "other");
+		} finally {
+			platform.dispose();
+		}
+	});
+
+	it("starts on Choreo Cloud when the platform remembered cannot be built, and keeps the choice", () => {
+		const globalState = new FakeMemento();
+		globalState.values.set(CLOUD_PLATFORM_STATE_KEY, "other");
+		const platform = createPlatformClients({
+			extensionId: "wso2.wso2-integrator",
+			context: context(new FakeSecretStorage(), globalState),
+			backends: [new OtherPlatform(new Error("unusable configuration"))],
+		});
+		try {
+			assert.equal(platform.platform, CHOREO_CLOUD_PLATFORM);
+			assert.equal(platform.cloud, platform.cloud, "Choreo Cloud's client is there");
+			assert.deepEqual(
+				platform.platforms.map((p) => p.name),
+				[CHOREO_CLOUD_PLATFORM, "other"],
+			);
+			assert.equal(globalState.get(CLOUD_PLATFORM_STATE_KEY), "other");
+		} finally {
+			platform.dispose();
+		}
+	});
+
+	it("leaves the platform in use when the one switched to cannot be built", async () => {
+		const platform = createPlatformClients({
+			extensionId: "wso2.wso2-integrator",
+			context: context(new FakeSecretStorage(), new FakeMemento()),
+			backends: [new OtherPlatform(new Error("unusable configuration"))],
+		});
+		try {
+			assert.match(String(await rejection(platform.switchPlatform("other"))), /unusable configuration/);
+			assert.equal(platform.platform, CHOREO_CLOUD_PLATFORM);
+			await platform.switchEnvironment("prod-eu");
+			assert.equal(platform.environment.name, "prod-eu", "and a later switch still runs");
+		} finally {
+			platform.dispose();
+		}
+	});
+
+	it("runs a region switch and a platform switch asked for together one after the other", async () => {
+		const globalState = new FakeMemento();
+		const platform = createPlatformClients({
+			extensionId: "wso2.wso2-integrator",
+			context: context(new FakeSecretStorage(), globalState),
+			backends: [new OtherPlatform()],
+		});
+		try {
+			const region = platform.switchEnvironment("prod-eu");
+			const away = platform.switchPlatform("other");
+			// Asked for while Choreo Cloud was in use, run once the other platform is: it has no region to switch.
+			const late = rejection(platform.switchEnvironment("prod-eu"));
+			await Promise.all([region, away]);
+			assert.equal(((await late) as CloudError).code, "bad_request");
+			assert.equal(platform.platform, "other");
+			assert.equal(platform.environment.apiBaseUrl, OTHER_US.apiBaseUrl);
+
+			await platform.switchPlatform(CHOREO_CLOUD_PLATFORM);
+			assert.equal(platform.environment.name, "prod-eu", "Choreo Cloud comes back in the region switched to before");
+		} finally {
+			platform.dispose();
+		}
+	});
+
+	it("gives up a sign-in waiting on the platform left", async () => {
 		const other = new OtherPlatform();
 		const platform = createPlatformClients({
 			extensionId: "wso2.wso2-integrator",
 			context: context(new FakeSecretStorage(), new FakeMemento()),
-			tokenSource: new StaticTokenSource("token"),
 			backends: [other],
 			initialPlatform: "other",
 		});
 		try {
-			assert.equal(platform.platform, CHOREO_CLOUD_PLATFORM);
-			assert.deepEqual(
-				platform.platforms.map((p) => p.name),
-				[CHOREO_CLOUD_PLATFORM],
-			);
-			assert.equal(other.builds, 0);
+			await platform.switchPlatform(CHOREO_CLOUD_PLATFORM);
+			assert.equal(other.cancels, 1);
 		} finally {
 			platform.dispose();
 		}
+	});
+
+	it("signs out on a rejected token only for a request of the platform in use", async () => {
+		const other = new OtherPlatform();
+		const signedOut: string[] = [];
+		const platform = createPlatformClients({
+			extensionId: "wso2.wso2-integrator",
+			context: context(new FakeSecretStorage(), new FakeMemento()),
+			backends: [other],
+			initialPlatform: "other",
+			onUnauthenticated: () => signedOut.push(platform.platform),
+		});
+		try {
+			const rejected = { code: "unauthenticated" } as never;
+			other.host?.onUnauthenticated?.(rejected);
+			assert.deepEqual(signedOut, ["other"]);
+
+			await platform.switchPlatform(CHOREO_CLOUD_PLATFORM);
+			other.host?.onUnauthenticated?.(rejected);
+			assert.deepEqual(signedOut, ["other"], "a request of the platform left does not sign out of Choreo Cloud");
+		} finally {
+			platform.dispose();
+		}
+	});
+
+	it("does not remember a platform a switch reached after the clients were disposed", async () => {
+		const secrets = new HeldSecretStorage();
+		const globalState = new FakeMemento();
+		const platform = createPlatformClients({
+			extensionId: "wso2.wso2-integrator",
+			context: context(secrets, globalState),
+			backends: [new OtherPlatform()],
+		});
+		secrets.hold();
+		const switching = platform.switchPlatform("other");
+		await tick();
+		platform.dispose();
+		secrets.release();
+		await switching;
+		assert.equal(globalState.get(CLOUD_PLATFORM_STATE_KEY), undefined);
+	});
+
+	it("does not switch platform once disposed", async () => {
+		const other = new OtherPlatform();
+		const platform = createPlatformClients({
+			extensionId: "wso2.wso2-integrator",
+			context: context(new FakeSecretStorage(), new FakeMemento()),
+			backends: [other],
+		});
+		const queued = platform.switchPlatform("other");
+		platform.dispose();
+		assert.equal(((await rejection(queued)) as CloudError).code, "bad_request");
+		assert.equal(platform.platform, CHOREO_CLOUD_PLATFORM);
+		assert.equal(other.builds, 0);
 	});
 
 	it("passes on the region a platform's session moves to, only while that platform is in use", async () => {
