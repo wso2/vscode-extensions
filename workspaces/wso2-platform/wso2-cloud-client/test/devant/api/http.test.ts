@@ -18,13 +18,45 @@
 
 import assert from "node:assert/strict";
 import type { CloudError } from "../../../src";
+import { BadRequestError, PlanLimitError } from "../../../src";
 import { getTestKey } from "../../../src/devant/api/apim";
-import { DevantHttp } from "../../../src/devant/api/http";
+import { DevantHttp, gql } from "../../../src/devant/api/http";
 import { StaticTokenSource, fakeFetch } from "../../doubles";
 import { rejection } from "../../support";
 import { US } from "../fake-devant";
+import { GRAPHQL, devantApi } from "./support";
 
 describe("Devant HTTP", () => {
+	it("takes a plan limit among a 200 answer's errors for a plan limit, and any other error for a refusal", async () => {
+		const limit = devantApi([
+			{
+				match: GRAPHQL,
+				body: { data: { createProject: null }, errors: [{ message: "too many", extensions: { additionalData: "PROJECT_LIMIT_EXCEEDED" } }] },
+			},
+		]);
+		const refused = await rejection(limit.http.graphql("mutation { createProject }"));
+		assert.ok(refused instanceof PlanLimitError);
+		assert.match(String(refused), /too many/);
+
+		const other = devantApi([{ match: GRAPHQL, body: { data: { projects: [] }, errors: [{ message: "no such field" }] } }]);
+		const failure = await rejection(other.http.graphql("query { projects }"));
+		assert.ok(failure instanceof BadRequestError && !(failure instanceof PlanLimitError), "data beside errors is not taken");
+	});
+
+	it("refuses an answer without data", async () => {
+		const api = devantApi([{ match: GRAPHQL, body: { data: null } }]);
+		assert.match(String(await rejection(api.http.graphql("query { projects }"))), /no data/);
+	});
+
+	it("writes a value into a query as a literal that cannot end it", () => {
+		assert.equal(gql('a"b\\c'), '"a\\"b\\\\c"');
+		assert.equal(gql("line\nbreak"), '"line\\nbreak"');
+		assert.equal(gql(7), "7");
+		assert.equal(gql(false), "false");
+		assert.throws(() => gql(Number.NaN), /not a number a query can carry/);
+		assert.throws(() => gql(Number.POSITIVE_INFINITY), /not a number a query can carry/);
+	});
+
 	it("reports a 401 of the API host as the session's end, and one of another host as that call's failure", async () => {
 		const fake = fakeFetch([
 			{ match: "GET /orgs", status: 401, body: { message: "expired" } },

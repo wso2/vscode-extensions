@@ -609,13 +609,14 @@ async function exists(path: string): Promise<boolean> {
 
 /** Refuses a repository URL with no organization and repository in it. */
 function assertGitUrl(url: string): void {
-	let parts: string[] = [];
+	let path = "";
 	if (url.startsWith("https://") || url.startsWith("http://")) {
-		parts = url.split("/");
+		// What follows the host.
+		path = url.split("/").slice(3).join("/");
 	} else if (url.startsWith("git@")) {
-		parts = (url.split(":")[1] ?? "").split("/");
+		path = url.split(":")[1] ?? "";
 	}
-	if (parts.length < 2) {
+	if (path.split("/").filter(Boolean).length < 2) {
 		throw new BadRequestError(`${url} is not a Git repository URL.`);
 	}
 }
