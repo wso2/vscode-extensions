@@ -19,7 +19,8 @@
 import { untilAborted } from "../abort";
 import type { FetchLike } from "../api/http";
 import type { CloudEnvironment } from "../config/environments";
-import { NetworkError, TimeoutError, UnauthenticatedError, UnavailableError, errorMessage, isCloudError } from "../errors";
+import type { CloudErrorDetails, UnauthenticatedReason } from "../errors";
+import { NetworkError, TimeoutError, UnauthenticatedError, UnavailableError, errorMessage, isCloudError, unauthenticatedMessage } from "../errors";
 import type { Logger } from "../logger";
 import { silentLogger } from "../logger";
 import { discover } from "./discovery";
@@ -35,6 +36,20 @@ export interface RefreshedTokens {
 }
 
 /**
+ * A refresh that got a new refresh token and failed at a later step. The token is kept, since the provider may have
+ * ended the one it replaces; `failure` is then handled as any failed refresh.
+ */
+export class RefreshInterruptedError extends Error {
+	constructor(
+		readonly refreshToken: string,
+		readonly failure: unknown,
+	) {
+		super(errorMessage(failure));
+		this.name = "RefreshInterruptedError";
+	}
+}
+
+/**
  * How a session's tokens are refreshed and revoked. The default asks the
  * session's OpenID issuer; another identity provider supplies its own.
  */
@@ -44,7 +59,8 @@ export interface SessionRefresher {
 	 * and answers the refresh itself. A failure here is never a refusal: it
 	 * keeps a session that has not expired. The refresh throws an
 	 * {@link OAuthError} when the provider answers one, which ends the session
-	 * when it is a refusal.
+	 * when it is a refusal, and a {@link RefreshInterruptedError} when it fails
+	 * after the provider gave a new refresh token.
 	 */
 	prepare(session: StoredSession): Promise<(refreshToken: string) => Promise<RefreshedTokens>>;
 	/** Asks the provider to revoke the session's refresh token; best effort, it never throws. */
@@ -251,7 +267,7 @@ export class SessionManager {
 	async getAccessToken(options: { forceRefresh?: boolean; signal?: AbortSignal } = {}): Promise<string> {
 		const session = await this.current();
 		if (!session) {
-			throw new UnauthenticatedError("no_session");
+			throw this.unauthenticated("no_session");
 		}
 		const fresh = this.isFresh(session) && !options.forceRefresh;
 		if (fresh) {
@@ -306,12 +322,12 @@ export class SessionManager {
 	/** One refresh against the issuer. The result is merged onto the current session and kept only if the session was not replaced or ended meanwhile. */
 	private async refreshOnce(session: StoredSession): Promise<RefreshOutcome> {
 		if (this.retired) {
-			throw new UnauthenticatedError("no_session");
+			throw this.unauthenticated("no_session");
 		}
 		const generation = this.generation;
 		if (!session.tokens.refreshToken) {
 			await this.expire("the session holds no refresh token");
-			throw new UnauthenticatedError("session_expired");
+			throw this.unauthenticated("session_expired");
 		}
 		const refreshToken = session.tokens.refreshToken;
 		const earlier = refreshesInFlight.get(refreshToken);
@@ -321,11 +337,11 @@ export class SessionManager {
 			await earlier;
 			const stored = await this.loadQuietly();
 			if (generation !== this.generation) {
-				throw new UnauthenticatedError("no_session");
+				throw this.unauthenticated("no_session");
 			}
 			if (stored && (stored.tokens.refreshToken !== refreshToken || stored.tokens.accessToken !== session.tokens.accessToken)) {
 				if (!this.adopt(stored)) {
-					throw new UnauthenticatedError("no_session");
+					throw this.unauthenticated("no_session");
 				}
 				return { session: stored };
 			}
@@ -365,11 +381,11 @@ export class SessionManager {
 				// The issuer may have rotated away the refresh token the store still holds: the newer manager would refresh
 				// with a dead one and end the session. The tokens are stored for it, unless the store moved on meanwhile.
 				await this.storeForSuccessor(session, (stored) => withTokens(stored, tokens, claims, issuedAt));
-				throw new UnauthenticatedError("no_session");
+				throw this.unauthenticated("no_session");
 			}
 			if (generation !== this.generation || !this.session) {
 				// Signed out, or signed in as someone else, while this refresh ran: it is not kept.
-				throw new UnauthenticatedError("no_session");
+				throw this.unauthenticated("no_session");
 			}
 			// The current session, not the one the refresh started from: an update made meanwhile (the org's uuid) stays.
 			const refreshed = withTokens(this.session, tokens, claims, issuedAt);
@@ -378,7 +394,10 @@ export class SessionManager {
 			this.logger.debug(`Refreshed the ${this.service} session`);
 			this.emit({ reason: "refreshed" });
 			return { session: refreshed };
-		} catch (error) {
+		} catch (thrown) {
+			const interrupted = thrown instanceof RefreshInterruptedError ? thrown : undefined;
+			const held = interrupted ? await this.keepRefreshToken(session, interrupted.refreshToken, generation) : session;
+			const error = interrupted ? interrupted.failure : thrown;
 			if (generation !== this.generation) {
 				throw error;
 			}
@@ -388,20 +407,44 @@ export class SessionManager {
 				if (generation !== this.generation) {
 					throw error;
 				}
-				if (stored && stored.tokens.refreshToken !== session.tokens.refreshToken) {
+				if (stored && stored.tokens.refreshToken !== held.tokens.refreshToken) {
 					this.logger.debug(`Took the ${this.service} session another window refreshed`);
 					const sameAccount = this.adopt(stored);
 					if (!sameAccount) {
 						// Another person or organization: a request made for the session before must not go out with its token.
-						throw new UnauthenticatedError("no_session");
+						throw this.unauthenticated("no_session");
 					}
 					return { session: stored };
 				}
 				await this.expire(`the identity provider answered ${error.error}`);
-				throw new UnauthenticatedError("session_expired", undefined, { apiError: error.error, apiMessage: error.errorDescription });
+				throw this.unauthenticated("session_expired", { apiError: error.error, apiMessage: error.errorDescription });
 			}
-			return this.keepIfUnexpired(session, error, generation);
+			return this.keepIfUnexpired(held, error, generation);
 		}
+	}
+
+	/** Keeps the refresh token an interrupted refresh got, and answers the session holding it. */
+	/** A refusal that names the service the session is of. */
+	private unauthenticated(reason: UnauthenticatedReason, details?: CloudErrorDetails): UnauthenticatedError {
+		return new UnauthenticatedError(reason, unauthenticatedMessage(reason, this.service), details);
+	}
+
+	private async keepRefreshToken(session: StoredSession, refreshToken: string, generation: number): Promise<StoredSession> {
+		const withToken = (kept: StoredSession): StoredSession => ({ ...kept, tokens: { ...kept.tokens, refreshToken } });
+		if (this.retired) {
+			await this.storeForSuccessor(session, withToken);
+			return session;
+		}
+		if (generation !== this.generation || !this.session) {
+			return session;
+		}
+		this.session = withToken(this.session);
+		try {
+			await this.persist(this.deps.store.save(this.session));
+		} catch (error) {
+			this.logger.warn(`The ${this.service} session's new refresh token could not be stored: ${errorMessage(error)}`);
+		}
+		return this.session;
 	}
 
 	/**
@@ -424,7 +467,7 @@ export class SessionManager {
 	private keepIfUnexpired(session: StoredSession, error: unknown, generation: number): RefreshOutcome {
 		if (generation !== this.generation) {
 			// Signed out, or signed in as someone else, while the refresh ran: the old token is not handed out.
-			throw new UnauthenticatedError("no_session");
+			throw this.unauthenticated("no_session");
 		}
 		if (!this.isExpired(session)) {
 			this.logger.warn(`Could not refresh the ${this.service} session (${errorMessage(error)}); using the current token while it lasts`);

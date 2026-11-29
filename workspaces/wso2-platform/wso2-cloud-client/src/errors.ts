@@ -97,19 +97,19 @@ export class UnauthenticatedError extends CloudError {
 	}
 }
 
-/** What to tell the person for each way the session can be refused. */
-function unauthenticatedMessage(reason: UnauthenticatedReason): string {
+/** What to tell the person for each way the session of `service` can be refused. */
+export function unauthenticatedMessage(reason: UnauthenticatedReason, service = "Choreo Cloud"): string {
 	switch (reason) {
 		case "no_session":
-			return "Not signed in to Choreo Cloud.";
+			return `Not signed in to ${service}.`;
 		case "session_expired":
-			return "The Choreo Cloud session has expired. Sign in again.";
+			return `The ${service} session has expired. Sign in again.`;
 		case "rejected":
-			return "Choreo Cloud rejected the session's token. Sign in again.";
+			return `${service} rejected the session's token. Sign in again.`;
 		case "injected_token_expired":
 			return "The token this editor was started with has expired.";
 		case "api_key_invalid":
-			return "The Choreo Cloud session this was connected with has changed. Get the session again and reconnect.";
+			return `The ${service} session this was connected with has changed. Get the session again and reconnect.`;
 	}
 }
 
@@ -201,7 +201,8 @@ export type LoginFailureReason =
 	| "claims_missing"
 	| "no_redirect_available"
 	| "not_available_in_cloud_editor"
-	| "token_endpoint_failed";
+	| "token_endpoint_failed"
+	| "no_account";
 
 export class LoginError extends CloudError {
 	constructor(reason: LoginFailureReason, message: string, details: CloudErrorDetails = {}) {
@@ -265,34 +266,35 @@ export function fromHttpResponse(
 	status: number,
 	body: unknown,
 	path: string,
-	options: { retryAfterSeconds?: number; statusText?: string } = {},
+	options: { retryAfterSeconds?: number; statusText?: string; serviceName?: string } = {},
 ): CloudError {
+	const service = options.serviceName ?? "Choreo Cloud";
 	const api = parseApiErrorBody(body);
 	const words = api.message ?? api.error ?? options.statusText ?? `the API answered ${status}`;
 	const details: CloudErrorDetails = { status, apiError: api.error, apiMessage: api.message, path };
 	switch (status) {
 		case 401:
-			return new UnauthenticatedError("rejected", `Choreo Cloud rejected the session's token: ${words}`, details);
+			return new UnauthenticatedError("rejected", `${service} rejected the session's token: ${words}`, details);
 		case 402:
 			return new PlanLimitError(`The organization's plan does not allow this: ${words}`, details);
 		case 403:
-			return new ForbiddenError(`Choreo Cloud refused this access: ${words}`, details);
+			return new ForbiddenError(`${service} refused this access: ${words}`, details);
 		case 404:
-			return new NotFoundError(`Choreo Cloud found nothing at ${path}: ${words}`, details);
+			return new NotFoundError(`${service} found nothing at ${path}: ${words}`, details);
 		case 409:
 			return new ConflictError(words, details);
 		case 429:
-			return new RateLimitedError(`Choreo Cloud is rate limiting this client: ${words}`, {
+			return new RateLimitedError(`${service} is rate limiting this client: ${words}`, {
 				...details,
 				retryAfterSeconds: options.retryAfterSeconds,
 			});
 		case 502:
 		case 503:
 		case 504:
-			return new UnavailableError(`Choreo Cloud could not complete this right now: ${words}`, details);
+			return new UnavailableError(`${service} could not complete this right now: ${words}`, details);
 		default:
 			if (status >= 500) {
-				return new ServerError(`Choreo Cloud failed to answer: ${words}`, details);
+				return new ServerError(`${service} failed to answer: ${words}`, details);
 			}
 			return new BadRequestError(words, details);
 	}
