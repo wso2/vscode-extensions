@@ -42,6 +42,7 @@ const VARS = [
 	"WSO2_CLOUD_CLIENT_ID",
 	"WSO2_CLOUD_TOKEN",
 	"WSO2_CLOUD_TOKEN_FILE",
+	"CLOUD_STS_TOKEN",
 ];
 
 /** Secret storage whose reads can be held back, to stop a switch part-way. */
@@ -463,6 +464,54 @@ describe("platforms beside Choreo Cloud", () => {
 			environments.length = 0;
 			other.move(OTHER_US);
 			assert.deepEqual(environments, [], "a platform left reports nothing");
+		} finally {
+			platform.dispose();
+		}
+	});
+
+	it("signs in under the environment a platform has moved to", async () => {
+		const other = new OtherPlatform();
+		const platform = createPlatformClients({
+			extensionId: "wso2.wso2-integrator",
+			context: context(new FakeSecretStorage(), new FakeMemento()),
+			backends: [other],
+			initialPlatform: "other",
+		});
+		const reason = async (scopes: string[]) => ((await rejection(platform.auth.createSession(scopes))) as CloudError).details.reason;
+		try {
+			other.move({ ...OTHER_US, name: "stage" });
+			// The fake platform has no sign-in, so a request the provider serves stops there.
+			assert.equal(await reason(["env:stage", scopeForPlatform("other")]), "no_redirect_available");
+			assert.equal(await reason(["env:prod", scopeForPlatform("other")]), "provider_error", "the environment left is no longer served");
+		} finally {
+			platform.dispose();
+		}
+	});
+
+	it("starts on a platform that reports its environment as soon as it is followed", async () => {
+		class EagerPlatform extends OtherPlatform {
+			override build(host: Parameters<PlatformBackend["build"]>[0]): PlatformBundle {
+				const bundle = super.build(host);
+				return {
+					...bundle,
+					get environment() {
+						return bundle.environment;
+					},
+					onDidChangeEnvironment: (listener) => {
+						listener(bundle.environment);
+						return bundle.onDidChangeEnvironment?.(listener) ?? (() => undefined);
+					},
+				};
+			}
+		}
+		const platform = createPlatformClients({
+			extensionId: "wso2.wso2-integrator",
+			context: context(new FakeSecretStorage(), new FakeMemento()),
+			backends: [new EagerPlatform()],
+			initialPlatform: "other",
+		});
+		try {
+			assert.equal(platform.platform, "other");
 		} finally {
 			platform.dispose();
 		}
