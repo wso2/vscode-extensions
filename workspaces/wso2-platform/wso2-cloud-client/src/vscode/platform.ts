@@ -266,7 +266,8 @@ class SwitchablePlatformClients implements PlatformClients {
 		this.active = this.startOn(this.backendNamed(options.initialPlatform ?? this.savedPlatform()));
 		this.forwardSessionEvents();
 
-		this.auth = new WSO2CloudAuthenticationProvider({ ...this.active.providerRegion(), apiKeys: this.apiKeys, logger: this.logger });
+		// Added to the region rather than spread from it, which would read a live environment once.
+		this.auth = new WSO2CloudAuthenticationProvider(Object.assign(this.active.providerRegion(), { apiKeys: this.apiKeys, logger: this.logger }));
 		this.auth.register(options.context);
 	}
 
@@ -452,7 +453,8 @@ class SwitchablePlatformClients implements PlatformClients {
 		const bundle = backend.build(host);
 		built.bundle = bundle;
 		const stopFollowing = bundle.onDidChangeEnvironment?.((environment) => {
-			if (this.active.bundle === bundle && !this.disposed) {
+			// Unset while the first platform is being built: that bundle is not in use yet.
+			if (this.active?.bundle === bundle && !this.disposed) {
 				this.environmentEmitter.fire(environment);
 			}
 		});
@@ -466,7 +468,15 @@ class SwitchablePlatformClients implements PlatformClients {
 			uriReceiver: bundle.uriReceiver,
 			client: bundle.client,
 			bundle,
-			providerRegion: () => ({ ...bundle.providerRegion(), platform: backend.name, platformLabel: backend.label }),
+			// The environment read when asked, so the provider follows a region the session moves to.
+			providerRegion: () => ({
+				...bundle.providerRegion(),
+				platform: backend.name,
+				platformLabel: backend.label,
+				get env() {
+					return bundle.environment;
+				},
+			}),
 			cancelLogin: () => bundle.cancelLogin(),
 			dispose: () => {
 				stopFollowing?.();
