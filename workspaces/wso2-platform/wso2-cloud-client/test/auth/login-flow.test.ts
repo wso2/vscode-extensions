@@ -7,6 +7,7 @@ import {
 	LoginFlow,
 	LoopbackReceiver,
 	PLATFORM_SCOPES,
+	organizationEndpoint,
 	resetDiscoveryCache,
 } from "../../src";
 import { FakeIssuer } from "../doubles";
@@ -171,6 +172,36 @@ describe("LoginFlow", () => {
 		});
 		await flow.run({ extraAuthParams: { prompt: "login" } });
 		assert.equal(new URL(authorizeUrl).searchParams.get("prompt"), "login");
+	});
+
+	it("signs in to one organization at that organization's endpoints", async () => {
+		const issuer = new FakeIssuer();
+		const receiver = new DeferredReceiver("vscode://x/signin");
+		let authorizeUrl = "";
+		const redeemedAt: string[] = [];
+		const flow = new LoginFlow({
+			env,
+			// The fake issuer serves the plain token endpoint; the organization's is the same one, addressed for it.
+			fetch: async (input, init) => {
+				const url = String(input);
+				if (url.includes("/oauth2/token")) {
+					redeemedAt.push(url);
+				}
+				return issuer.fetch(url.replace("/ou/ou%2F7/oauth2/", "/oauth2/"), init);
+			},
+			receiver,
+			openBrowser: async (url) => {
+				authorizeUrl = url;
+				setImmediate(() => receiver.push(issuer.authorize(url)));
+			},
+		});
+		const session = await flow.run({ organizationId: "ou/7" });
+		assert.equal(session.org.handle, "acme");
+		assert.equal(`${new URL(authorizeUrl).origin}${new URL(authorizeUrl).pathname}`, `${issuer.issuer}/ou/ou%2F7/oauth2/authorize`);
+		assert.equal(new URL(authorizeUrl).searchParams.get("prompt"), null, "the browser's session answers, with no new login asked for");
+		assert.deepEqual(redeemedAt, [`${issuer.issuer}/ou/ou%2F7/oauth2/token`]);
+		assert.equal(organizationEndpoint("https://idp.example.invalid/t/x/oauth2/token", "abc"), "https://idp.example.invalid/t/x/ou/abc/oauth2/token");
+		assert.throws(() => organizationEndpoint("https://idp.example.invalid/token", "abc"), /cannot be addressed/);
 	});
 
 	it("refuses an extra parameter that would replace one the flow sets, before opening the browser", async () => {

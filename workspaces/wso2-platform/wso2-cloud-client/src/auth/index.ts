@@ -25,6 +25,7 @@ export * from "./callback/types";
 export * from "./callback/deferred";
 export * from "./callback/loopback";
 export * from "./login-flow";
+export * from "./organizations";
 export * from "./session-store";
 export * from "./session-manager";
 export * from "./sources";
