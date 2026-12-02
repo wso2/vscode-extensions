@@ -24,7 +24,7 @@ import { NetworkError, fromHttpResponse } from "../errors";
 /** How long one page of the organization list may take. */
 const ORGANIZATIONS_TIMEOUT_MS = 30_000;
 const PAGE_SIZE = 100;
-/** Pages read at most; a list cut off here says so with `truncated`. */
+/** Pages read at most; a read that stops here with more possibly left says so with `truncated`. */
 const MAX_PAGES = 10;
 const PATH = "/users/me/ous";
 
@@ -40,7 +40,7 @@ export interface AccessibleOrganizations {
 	current?: string;
 	/** That organization and the others of the person beside it. */
 	organizations: AccessibleOrganization[];
-	/** Whether the person has more organizations than were read. */
+	/** Whether the read stopped at its page limit with more possibly left: the person may have more organizations. */
 	truncated: boolean;
 }
 
