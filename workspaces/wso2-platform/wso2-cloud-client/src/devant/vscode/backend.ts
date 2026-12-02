@@ -215,7 +215,11 @@ function buildDevant(host: PlatformBackendHost, deployments: Readonly<Record<Dev
 			env: asCloudEnvironment(deployments[region]),
 			sessions,
 			tokenSource,
-			startLogin: async () => {
+			startLogin: async (options) => {
+				if (options.organizationId) {
+					// Devant changes organization with a token exchange, not a sign-in to one.
+					throw new LoginError("provider_error", `${DEVANT_LABEL} does not sign in to one organization; switch the organization in the editor.`);
+				}
 				const session = await login.run({ region, organization: (await current().catch(() => undefined))?.org.handle });
 				// The region signed in to is known before the session is stored, so the first calls go to its host.
 				follow(session);

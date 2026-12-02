@@ -6,6 +6,7 @@ import {
 	ENVIRONMENTS,
 	InMemorySessionStore,
 	InjectedTokenSource,
+	LoginError,
 	LoginFlow,
 	LoopbackReceiver,
 	SessionManager,
@@ -220,6 +221,7 @@ describe("VS Code adapter", () => {
 
 		it("signs in to the organization a request names, whatever session there is", async () => {
 			const issuer = new FakeIssuer();
+			const other = new FakeIssuer({ claims: { ouId: "ou-2", ouHandle: "beta", ouName: "Beta" } });
 			const sessions = new SessionManager({ env, store: new InMemorySessionStore(), fetch: issuer.fetch });
 			const asked: (string | undefined)[] = [];
 			const auth = new WSO2CloudAuthenticationProvider({
@@ -229,15 +231,43 @@ describe("VS Code adapter", () => {
 				tokenSource: new BrowserLoginTokenSource(sessions),
 				startLogin: (options) => {
 					asked.push(options.organizationId);
-					return signIn(issuer);
+					return signIn(options.organizationId === "ou-2" ? other : issuer);
 				},
 			});
 			await sessions.setSession(await signIn(issuer));
 
 			assert.deepEqual(await auth.getSessions([scopeForSignInToOrg("ou-2")]), [], "the session there is does not answer it");
 			await auth.createSession([scopeForSignInToOrg("ou-2")]);
+			assert.equal((await sessions.current())?.org.handle, "beta");
 			await auth.createSession([]);
 			assert.deepEqual(asked, ["ou-2", undefined]);
+		});
+
+		it("does not keep a sign-in that reached another organization than the one asked for", async () => {
+			const issuer = new FakeIssuer();
+			const sessions = new SessionManager({ env, store: new InMemorySessionStore(), fetch: issuer.fetch });
+			let started = 0;
+			const auth = new WSO2CloudAuthenticationProvider({
+				env,
+				sessions,
+				apiKeys: new ApiKeys(),
+				tokenSource: new BrowserLoginTokenSource(sessions),
+				startLogin: () => {
+					started++;
+					return signIn(issuer);
+				},
+			});
+			const before = await signIn(issuer);
+			await sessions.setSession(before);
+
+			const elsewhere = await rejection(auth.createSession([scopeForSignInToOrg("ou-2")]));
+			assert.ok(elsewhere instanceof LoginError);
+			assert.equal((await sessions.current())?.tokens.accessToken, before.tokens.accessToken, "the session there was stays");
+
+			// An organization scope that names none is not an ordinary sign-in.
+			const unnamed = await rejection(auth.createSession([scopeForSignInToOrg(" ")]));
+			assert.ok(unnamed instanceof LoginError);
+			assert.equal(started, 1);
 		});
 
 		it("says why it cannot sign in, not that the editor holds an injected token", async () => {

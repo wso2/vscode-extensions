@@ -298,10 +298,25 @@ export class WSO2CloudAuthenticationProvider implements vscode.AuthenticationPro
 				throw new LoginError("cancelled", `The Choreo Cloud region changed while signing in to ${region.env.name}.`);
 			}
 		};
+		const organizationScope = scopes.find((s) => s.startsWith(SIGN_IN_TO_ORG_SCOPE_PREFIX));
+		const organizationId = organizationScope?.slice(SIGN_IN_TO_ORG_SCOPE_PREFIX.length).trim() || undefined;
+		if (organizationScope !== undefined && !organizationId) {
+			// Not an ordinary sign-in in its place: that could replace the session with one for any organization.
+			throw new LoginError("provider_error", "The sign-in to an organization names none.");
+		}
+		const inOrganizationAsked = (signedIn: StoredSession) => {
+			if (organizationId && signedIn.org.id !== organizationId) {
+				throw new LoginError(
+					"provider_error",
+					`The sign-in did not reach the organization asked for; it answered ${signedIn.org.name || signedIn.org.handle}.`,
+				);
+			}
+		};
 		region.cancelLogin?.();
 		const prompt = scopes.includes(PROMPT_LOGIN_SCOPE) ? { prompt: "login" } : undefined;
-		const organizationId = scopes.find((s) => s.startsWith(SIGN_IN_TO_ORG_SCOPE_PREFIX))?.slice(SIGN_IN_TO_ORG_SCOPE_PREFIX.length) || undefined;
 		const session = await region.startLogin({ extraAuthParams: prompt, organizationId });
+		// A sign-in that landed in another organization is not kept: the session there was stays.
+		inOrganizationAsked(session);
 		// Stored first, so the organization is read with the token just issued, not the one before.
 		try {
 			await region.sessions.setSession(session);
@@ -334,6 +349,8 @@ export class WSO2CloudAuthenticationProvider implements vscode.AuthenticationPro
 		if (!current) {
 			throw new LoginError("cancelled", "The session ended while the sign-in was finishing.");
 		}
+		// Another sign-in that finished meanwhile may hold another organization.
+		inOrganizationAsked(current);
 		this.last = this.toSession(current);
 		return this.last;
 	}
