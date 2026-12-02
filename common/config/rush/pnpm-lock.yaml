@@ -1091,8 +1091,8 @@ importers:
   ../../workspaces/common-libs/vscode-webview-bridge:
     dependencies:
       ws:
-        specifier: 8.21.0
-        version: 8.21.0
+        specifier: 8.23.0
+        version: 8.23.0
     devDependencies:
       '@types/vscode':
         specifier: 1.100.0
@@ -12582,8 +12582,8 @@ packages:
     resolution: {integrity: sha512-+QU2zd6OTD8XWIJCbffaiQeH9U73qIqafo1x6V1snCWYGJf6cVE0cDR4D8xRzcEnfI21IFrUPzPGtcPf8AC+Rw==}
     engines: {node: ^14.17.0 || ^16.13.0 || >=18.0.0}
 
-  ws@8.21.0:
-    resolution: {integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==}
+  ws@8.23.0:
+    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -15910,7 +15910,7 @@ snapshots:
       shell-quote: 1.11.0
       shx: 0.3.4
       spawn-rx: 5.1.2
-      ws: 8.21.0
+      ws: 8.23.0
       zod: 4.6.7
     transitivePeerDependencies:
       - '@cfworker/json-schema'
@@ -17842,7 +17842,7 @@ snapshots:
       recast: 0.23.19
       semver: 7.8.5
       util: 0.12.5
-      ws: 8.21.0
+      ws: 8.23.0
     optionalDependencies:
       prettier: 3.9.6
     transitivePeerDependencies:
@@ -25879,7 +25879,7 @@ snapshots:
       '@bazel/runfiles': 6.5.0
       jszip: 3.10.1
       tmp: 0.2.7
-      ws: 8.21.0
+      ws: 8.23.0
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -27768,7 +27768,7 @@ snapshots:
       sockjs: 0.3.24
       spdy: 4.0.2
       webpack-dev-middleware: 7.4.5(webpack@5.104.1)
-      ws: 8.21.0
+      ws: 8.23.0
     optionalDependencies:
       webpack: 5.104.1(postcss@8.5.25)(webpack-cli@5.1.4)
       webpack-cli: 5.1.4(webpack-dev-server@5.2.6)(webpack@5.104.1)
@@ -27807,7 +27807,7 @@ snapshots:
       sockjs: 0.3.24
       spdy: 4.0.2
       webpack-dev-middleware: 7.4.5(webpack@5.104.1)
-      ws: 8.21.0
+      ws: 8.23.0
     optionalDependencies:
       webpack: 5.104.1(postcss@8.5.25)(webpack-cli@6.0.1)
       webpack-cli: 6.0.1(webpack-dev-server@5.2.6)(webpack@5.104.1)
@@ -28195,7 +28195,7 @@ snapshots:
       imurmurhash: 0.1.4
       signal-exit: 4.1.0
 
-  ws@8.21.0: {}
+  ws@8.23.0: {}
 
   wsl-utils@0.1.0:
     dependencies:
