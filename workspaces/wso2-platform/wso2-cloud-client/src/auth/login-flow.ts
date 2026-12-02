@@ -154,6 +154,22 @@ export interface LoginRunOptions {
 	timeoutMs?: number;
 	/** Extra authorization-request members, such as one that forces organization re-selection. */
 	extraAuthParams?: Record<string, string>;
+	/** Signs in to this organization, by id: the identity provider reuses the browser's session where the person may sign in there. */
+	organizationId?: string;
+}
+
+/**
+ * An OAuth endpoint of one organization: `<base>/ou/<id>/oauth2/...` for `<base>/oauth2/...`. A sign-in started there
+ * is for that organization, and its code is redeemed at the organization's token endpoint.
+ */
+export function organizationEndpoint(endpoint: string, organizationId: string): string {
+	const url = new URL(endpoint);
+	const index = url.pathname.indexOf("/oauth2/");
+	if (index < 0 || !organizationId.trim()) {
+		throw new LoginError("provider_error", "The identity provider's endpoint cannot be addressed for one organization.");
+	}
+	url.pathname = `${url.pathname.slice(0, index)}/ou/${encodeURIComponent(organizationId)}${url.pathname.slice(index)}`;
+	return url.toString();
 }
 
 /**
@@ -201,13 +217,14 @@ export class LoginFlow {
 		this.current = run;
 		try {
 			const discovery = await discover(env.issuer, fetch, { signal: controller.signal });
+			const forOrg = (endpoint: string) => (options.organizationId ? organizationEndpoint(endpoint, options.organizationId) : endpoint);
 			await receiver.start?.();
 			const verifier = createVerifier();
 			const state = randomUrlSafe(16);
 			const nonce = randomUrlSafe(16);
 			const scopes = this.deps.scopes ?? LOGIN_SCOPES;
 			const authorizeUrl = buildAuthorizeUrl({
-				authorizationEndpoint: discovery.authorization_endpoint,
+				authorizationEndpoint: forOrg(discovery.authorization_endpoint),
 				clientId: env.clientId,
 				redirectUri: receiver.redirectUri,
 				scopes,
@@ -226,7 +243,7 @@ export class LoginFlow {
 			let tokens: TokenResponse;
 			try {
 				tokens = await exchangeCode({
-					tokenEndpoint: discovery.token_endpoint,
+					tokenEndpoint: forOrg(discovery.token_endpoint),
 					clientId: env.clientId,
 					fetch,
 					code,

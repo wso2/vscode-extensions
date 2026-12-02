@@ -21,7 +21,7 @@ import { LoginError } from "../../src";
 import { DevantLogin } from "../../src/devant";
 import type { DevantClient } from "../../src/devant/vscode";
 import { DEVANT_PLATFORM, DEVANT_REGION_STATE_KEY, DEVANT_SESSION_NAMESPACE, DevantUriReceiver, devantBackend } from "../../src/devant/vscode";
-import { SecretStorageSessionStore, createPlatformClients, scopeForPlatform } from "../../src/vscode";
+import { SecretStorageSessionStore, createPlatformClients, scopeForPlatform, scopeForSignInToOrg } from "../../src/vscode";
 import { FakeSecretStorage, Uri, resetVscode, state } from "../doubles/vscode";
 import { rejection } from "../support";
 import { EU, ManualCallback, US, fakeDevant } from "./fake-devant";
@@ -281,6 +281,25 @@ describe("Devant as a platform", () => {
 			release();
 			assert.equal(((await rejection(switching)) as LoginError).details.reason, "cancelled");
 			assert.equal(await platform.sessions.current(), undefined);
+		} finally {
+			platform.dispose();
+		}
+	});
+
+	it("refuses a sign-in to one organization, which it cannot make", async () => {
+		const backend = devantBackend({ env: {} });
+		assert.ok(backend);
+		const platform = createPlatformClients({
+			extensionId: "wso2.wso2-integrator",
+			context: { secrets: new FakeSecretStorage(), globalState: new FakeMemento(), subscriptions: [] } as never,
+			fetch: fakeDevant().fetch,
+			backends: [backend],
+			initialPlatform: DEVANT_PLATFORM,
+		});
+		try {
+			const error = await rejection(platform.auth.createSession(["env:prod", scopeForPlatform(DEVANT_PLATFORM), scopeForSignInToOrg("org-2")]));
+			assert.ok(error instanceof LoginError);
+			assert.deepEqual(state.opened, [], "no sign-in page is opened");
 		} finally {
 			platform.dispose();
 		}
