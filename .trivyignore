@@ -27,3 +27,10 @@ CVE-2026-31808
 # from a callable function to an object ({ expand, ... }), which breaks CommonJS
 # dependents such as minimatch@3 that call `require('brace-expansion')(...)` directly.
 CVE-2026-14257
+
+# glob ignore-option brace-expansion bypass. Fixed only in 14.0.6; no backport
+# to the 7.x line, which is pulled in only by build and test tooling. glob 8+
+# dropped the callback API those consumers call, so 7.x cannot be forced onto
+# 14 via an override (11.x+ already is). Remove once those consumers move to
+# glob 14 or a 7.x fix is published.
+CVE-2026-144291
