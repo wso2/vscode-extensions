@@ -30,7 +30,7 @@
     "fs-extra": "11.3.0",
     "hpagent": "1.2.0",
     "targz": "1.0.1",
-    "unzipper": "0.12.3",
+    "unzipper": "0.12.5",
     "playwright-core": "1.55.1",
     "got": "14.4.7",
     "@playwright/test": "1.55.1"
