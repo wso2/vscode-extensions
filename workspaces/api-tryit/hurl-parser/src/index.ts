@@ -741,7 +741,7 @@ function parseResponsePart(lines: string[]): string[] {
 		}
 
 		const header = parseKeyValueLine(line);
-		if (header) {
+		if (header && isLikelyHeaderKey(header.key)) {
 			assertions.push(`headers.${header.key} == ${header.value}`);
 			continue;
 		}

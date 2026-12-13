@@ -288,6 +288,16 @@ describe('parseHurlCollection', () => {
 		expect(collection.rootItems?.[0]?.assertions).toEqual(['HTTP 200', 'status == 200']);
 	});
 
+	it('ignores a response body instead of reading it as header assertions', () => {
+		const input = ['GET https://example.com/items', 'HTTP 200', '', '{"ok": true}'].join('\n');
+
+		const collection = parseHurlCollection(input);
+		const item = collection.rootItems?.[0];
+
+		expect(item?.assertions).toEqual(['HTTP 200']);
+		expect(apiCollectionToHurl(collection)).not.toContain('header');
+	});
+
 	it('throws when no hurl request exists', () => {
 		expect(() => parseHurlCollection('status == 200')).toThrow(
 			'Could not parse Hurl content: no request entries found'
