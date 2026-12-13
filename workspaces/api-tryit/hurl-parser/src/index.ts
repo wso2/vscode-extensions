@@ -883,7 +883,10 @@ function parseKeyValueLine(line: string): { key: string; value: string } | null 
 }
 
 function isLikelyHeaderKey(key: string): boolean {
-	return /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key);
+	// A header name may carry Hurl template segments, e.g. {{header_name}} or X-{{suffix}}.
+	// Braces only count as part of a key in a {{...}} pair, so a JSON body line such as
+	// {"ok": true} is still not read as a header.
+	return /^(?:[!#$%&'*+.^_`|~0-9A-Za-z-]|\{\{[^{}]*\}\})+$/.test(key);
 }
 
 function parseRequestSectionName(line: string): RequestSectionName | null {
