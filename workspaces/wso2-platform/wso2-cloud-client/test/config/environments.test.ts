@@ -73,7 +73,7 @@ describe("environments", () => {
 	});
 
 	it("names Copilot's backend for production only, and takes dev's from an override", () => {
-		assert.equal(ENVIRONMENTS.prod.copilotUrl, "https://apis.devant.dev/copilot");
+		assert.equal(ENVIRONMENTS.prod.copilotUrl, "https://qcdtz9h9pq-gw-p1.dp1.us.cloud.choreolabs.io/integration-ai");
 		assert.ok(ENVIRONMENTS["prod-eu"].copilotUrl.startsWith("https://"));
 		assert.equal(ENVIRONMENTS.stage.copilotUrl, "", "stage has no Copilot backend yet");
 		assert.equal(ENVIRONMENTS.dev.copilotUrl, "", "dev's hosts are not in the package");

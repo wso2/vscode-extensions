@@ -101,7 +101,7 @@ describe("VS Code adapter", () => {
 		});
 		// Without the trailing slash: the exchange endpoint built on it must be the exact one the host allows.
 		assert.equal(dev.copilotUrl, "https://copilot.dev.example/copilot");
-		assert.equal(readCloudEnvironment({}).copilotUrl, "https://apis.devant.dev/copilot");
+		assert.equal(readCloudEnvironment({}).copilotUrl, "https://qcdtz9h9pq-gw-p1.dp1.us.cloud.choreolabs.io/integration-ai");
 		assert.ok(
 			isCloudEnvironmentPinned({ [CLOUD_COPILOT_URL_VAR]: "https://copilot.example.com/copilot" }),
 			"another region would leave the override behind",
