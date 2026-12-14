@@ -106,6 +106,12 @@ export const ENVIRONMENTS: Readonly<Record<CloudEnvName, CloudEnvironment>> = {
 	},
 };
 
+// Devant keeps its own Copilot backends: they take Devant tokens, not Choreo Cloud's.
+export const DEVANT_COPILOT_URLS = {
+	US: "https://apis.devant.dev/copilot",
+	EU: "https://366b8031-ab7f-4a98-a1bd-3369fbd00eee-prod.e1-eu-west-cdp.choreoapis.dev/copilot",
+} as const;
+
 /**
  * Whether `name` names a deployment as a person chooses one in the settings:
  * `dev`, `stage` or `prod`. Production's region is chosen when signing in, so
