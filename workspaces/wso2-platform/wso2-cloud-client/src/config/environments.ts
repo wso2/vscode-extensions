@@ -53,7 +53,7 @@ export interface CloudEnvironment {
 	 * for a Copilot token only here, and a consumer sends its Copilot requests here.
 	 */
 	readonly copilotUrl: string;
-	/** The Copilot backend Devant uses in this region. */
+	/** The Integration AI services Devant uses in this region. */
 	readonly devantCopilotUrl?: string;
 	/** The public OAuth client registered for VS Code at this deployment's ThunderID. */
 	readonly clientId: string;
