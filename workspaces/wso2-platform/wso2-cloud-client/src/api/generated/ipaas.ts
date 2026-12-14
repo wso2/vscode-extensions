@@ -3306,12 +3306,8 @@ export interface components {
             /** @description The environment variable the agent reads. */
             name: string;
         };
-        /** @description AI Agent (`proxy/agent-api`) components only; any other type is rejected with 400. How the agent receives requests. Omitted, it is a custom API agent at the endpoint its build publishes. */
+        /** @description AI Agent (`proxy/agent-api`) components only; any other type is rejected with 400. The agent-manager sub-type to create the agent as. A custom API agent when omitted. */
         AgentInterface: {
-            /** @description `custom-api` only: the base path of that endpoint. */
-            basePath?: string;
-            /** @description `custom-api` only: the port of the endpoint the AI gateway fronts, when the agent's build publishes more than one. */
-            port?: number;
             /**
              * @description `chat-api` serves Agent Manager's chat contract on its chat port and base path; `custom-api` serves the agent's own API.
              * @enum {string}

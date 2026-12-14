@@ -136,8 +136,7 @@ describe("ComponentsApi", () => {
 			repo: { url: "https://github.com/acme/agent.git", branch: "main" },
 		};
 		assert.deepEqual(buildCreateComponentRequest({ ...base, agentInterface: { subType: "chat-api" } }).agentInterface, { subType: "chat-api" });
-		const custom = { subType: "custom-api" as const, port: 9090, basePath: "/support" };
-		assert.deepEqual(buildCreateComponentRequest({ ...base, agentInterface: custom }).agentInterface, custom);
+		assert.deepEqual(buildCreateComponentRequest({ ...base, agentInterface: { subType: "custom-api" } }).agentInterface, { subType: "custom-api" });
 		assert.equal("agentInterface" in buildCreateComponentRequest(base), false);
 	});
 
