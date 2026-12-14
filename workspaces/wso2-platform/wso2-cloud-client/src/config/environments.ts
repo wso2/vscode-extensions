@@ -53,6 +53,8 @@ export interface CloudEnvironment {
 	 * for a Copilot token only here, and a consumer sends its Copilot requests here.
 	 */
 	readonly copilotUrl: string;
+	/** The Copilot backend Devant uses in this region. */
+	readonly devantCopilotUrl?: string;
 	/** The public OAuth client registered for VS Code at this deployment's ThunderID. */
 	readonly clientId: string;
 	/** Set for an environment that is one region of a deployment running in several: see {@link regionsOf}. */
@@ -91,6 +93,7 @@ export const ENVIRONMENTS: Readonly<Record<CloudEnvName, CloudEnvironment>> = {
 		observabilityBaseUrl: "https://cloud-obs-proxy.obs.dp.us.cloud.choreolabs.io/wso2cloud-obs",
 		consoleUrl: "https://console.cloud.choreolabs.com",
 		copilotUrl: "https://qcdtz9h9pq-gw-p1.dp1.us.cloud.choreolabs.io/integration-ai",
+		devantCopilotUrl: "https://apis.devant.dev/copilot",
 		clientId: "WSO2_INTEGRATOR_EXTENSION",
 		region: { code: "US", label: "United States" },
 	},
@@ -101,16 +104,11 @@ export const ENVIRONMENTS: Readonly<Record<CloudEnvName, CloudEnvironment>> = {
 		observabilityBaseUrl: "https://cloud-obs-proxy.obs.dp.eu.cloud.choreolabs.io/wso2cloud-obs",
 		consoleUrl: "https://console.eu.cloud.choreolabs.com",
 		copilotUrl: "https://f6djg9jx22-gw-p1.dp1.eu.cloud.choreolabs.io/integration-ai",
+		devantCopilotUrl: "https://366b8031-ab7f-4a98-a1bd-3369fbd00eee-prod.e1-eu-west-cdp.choreoapis.dev/copilot",
 		clientId: "WSO2_INTEGRATOR_EXTENSION",
 		region: { code: "EU", label: "Europe" },
 	},
 };
-
-// Devant keeps its own Copilot backends: they take Devant tokens, not Choreo Cloud's.
-export const DEVANT_COPILOT_URLS = {
-	US: "https://apis.devant.dev/copilot",
-	EU: "https://366b8031-ab7f-4a98-a1bd-3369fbd00eee-prod.e1-eu-west-cdp.choreoapis.dev/copilot",
-} as const;
 
 /**
  * Whether `name` names a deployment as a person chooses one in the settings:
