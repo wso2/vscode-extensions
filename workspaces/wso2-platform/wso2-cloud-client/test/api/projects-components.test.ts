@@ -127,6 +127,20 @@ describe("ComponentsApi", () => {
 		assert.equal("enableAutoInstrumentation" in buildCreateComponentRequest({ ...base, autoInstrumentation: false }), false);
 	});
 
+	it("sends an AI agent's interface, and leaves it out when unset", () => {
+		const base = {
+			projectName: "p",
+			name: "task-agent",
+			type: "ai-agent" as const,
+			runtime: "wso2-integrator" as const,
+			repo: { url: "https://github.com/acme/agent.git", branch: "main" },
+		};
+		assert.deepEqual(buildCreateComponentRequest({ ...base, agentInterface: { subType: "chat-api" } }).agentInterface, { subType: "chat-api" });
+		const custom = { subType: "custom-api" as const, port: 9090, basePath: "/support" };
+		assert.deepEqual(buildCreateComponentRequest({ ...base, agentInterface: custom }).agentInterface, custom);
+		assert.equal("agentInterface" in buildCreateComponentRequest(base), false);
+	});
+
 	it("refuses LLM providers, MCP servers or tracing for anything but an AI agent", () => {
 		const base = {
 			projectName: "p",
@@ -142,6 +156,7 @@ describe("ComponentsApi", () => {
 		);
 		assert.throws(() => buildCreateComponentRequest({ ...base, mcpConfig: [{ proxyName: "deepwiki", environmentVariables }] }), /only an ai-agent/);
 		assert.throws(() => buildCreateComponentRequest({ ...base, autoInstrumentation: true }), /only an ai-agent/);
+		assert.throws(() => buildCreateComponentRequest({ ...base, agentInterface: { subType: "chat-api" } }), /only an ai-agent/);
 
 		const plain = buildCreateComponentRequest({ ...base, modelConfig: [], mcpConfig: [], autoInstrumentation: false });
 		assert.equal("enableAutoInstrumentation" in plain, false);
