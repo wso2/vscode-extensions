@@ -100,7 +100,7 @@ export const ENVIRONMENTS: Readonly<Record<CloudEnvName, CloudEnvironment>> = {
 		issuer: "https://accounts.eu.cloud.choreolabs.com",
 		observabilityBaseUrl: "https://cloud-obs-proxy.obs.dp.eu.cloud.choreolabs.io/wso2cloud-obs",
 		consoleUrl: "https://console.eu.cloud.choreolabs.com",
-		copilotUrl: "https://366b8031-ab7f-4a98-a1bd-3369fbd00eee-prod.e1-eu-west-cdp.choreoapis.dev/copilot",
+		copilotUrl: "https://f6djg9jx22-gw-p1.dp1.eu.cloud.choreolabs.io/integration-ai",
 		clientId: "WSO2_INTEGRATOR_EXTENSION",
 		region: { code: "EU", label: "Europe" },
 	},
