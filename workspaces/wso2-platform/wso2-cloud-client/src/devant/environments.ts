@@ -133,7 +133,7 @@ export const DEVANT_PRODUCTION: Readonly<Record<DevantRegion, DevantDeployment>>
 		sysApiPrefixUrl: "https://5659b6b7-1063-41ed-8e39-d91857699255-systemapis",
 		appHost: "https://app.choreo.dev",
 		githubApp: { clientId: "Iv1.804167a242012c66", installUrl: "https://github.com/apps/wso2-cloud-app/installations/new" },
-		copilotUrl: ENVIRONMENTS.prod.copilotUrl,
+		copilotUrl: ENVIRONMENTS.prod.devantCopilotUrl ?? "",
 	},
 	EU: {
 		deployment: "prod",
@@ -150,7 +150,7 @@ export const DEVANT_PRODUCTION: Readonly<Record<DevantRegion, DevantDeployment>>
 		sysApiPrefixUrl: "https://525aafa3-b9c1-4d4e-b8fb-18fd0e39b137-systemapis",
 		appHost: "https://app.eu.choreo.dev",
 		githubApp: { clientId: "Iv1.804167a242012c66", installUrl: "https://github.com/apps/wso2-cloud-app/installations/new" },
-		copilotUrl: ENVIRONMENTS["prod-eu"].copilotUrl,
+		copilotUrl: ENVIRONMENTS["prod-eu"].devantCopilotUrl ?? "",
 	},
 };
 
