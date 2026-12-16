@@ -221,14 +221,17 @@ function apiRequestItemToHurl(item: ApiRequestItem, options: SerializeRequestOpt
 	if (hasRawBody && !hasFormSection && !hasMultipartSection) {
 		lines.push('');
 		const rawBodyLines = splitToLinesPreserveEmpty(request.body || '');
-		const singleLine = rawBodyLines.length === 1 ? rawBodyLines[0] : null;
-		const asHeader = singleLine !== null ? parseKeyValueLine(singleLine) : null;
-		const wouldReadAsHeader = singleLine !== null && asHeader !== null && isLikelyHeaderKey(asHeader.key);
-		const isDelimiterShaped = singleLine !== null && /^`.*`$/.test(singleLine);
-		if (singleLine !== null && (wouldReadAsHeader || isDelimiterShaped)) {
-			// A Hurl oneline string body. Without it this line would come back as a header, or
-			// its own backticks would be read as the delimiters and stripped.
-			lines.push(encodeOnelineBody(singleLine));
+		const firstBodyLine = rawBodyLines.find(line => line.trim() !== '') || '';
+		if (firstBodyLine.trimStart().startsWith('```')) {
+			// Hurl has one fence marker, so a body that opens with it cannot be carried.
+			throw new Error('A request body whose first line starts with a fence cannot be represented in Hurl');
+		}
+		if (bodyNeedsFence(request.body || '')) {
+			// A fenced multiline body: the parser reads these lines back verbatim, so a body
+			// whose first line looks like a header, or whose edge whitespace matters, survives.
+			lines.push('```');
+			lines.push(...rawBodyLines);
+			lines.push('```');
 		} else {
 			lines.push(...rawBodyLines);
 		}
@@ -534,6 +537,8 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 
 	let activeSection: RequestSectionName | null = null;
 	let bodyStarted = false;
+	let fenceOpen = false;
+	let fencedBody = false;
 	let headerCount = 0;
 	let queryCount = initialQueryCount;
 	let formCount = 0;
@@ -541,6 +546,19 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 
 	for (const line of lines) {
 		const trimmed = line.trim();
+
+		if (fenceOpen) {
+			// Inside a fenced body every line is body, including blanks and lines that would
+			// otherwise read as comments; only the closing fence ends it.
+			if (trimmed === '```') {
+				fenceOpen = false;
+				// The body ended with the fence; nothing after it belongs to the body.
+				bodyStarted = false;
+			} else {
+				bodyLines.push(line);
+			}
+			continue;
+		}
 
 		if (!trimmed) {
 			if (bodyStarted) {
@@ -607,9 +625,12 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 			continue;
 		}
 
-		if (!bodyStarted && /^`(?:\\.|[^`\\])*`$/.test(trimmed)) {
-			// A Hurl oneline string body: the whole line is body, never a header.
+		if (!bodyStarted && trimmed.startsWith('```')) {
+			// A fenced multiline body: everything up to the closing fence is body, verbatim.
 			bodyStarted = true;
+			fencedBody = true;
+			fenceOpen = true;
+			continue;
 		}
 
 		if (!bodyStarted) {
@@ -679,13 +700,9 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 		});
 	}
 
-	let body = trimEdgeEmptyLines(remainingBodyLines).join('\n').trim();
-	// A body serialized as a Hurl oneline string is one line wrapped in backticks,
-	// with its own backslashes and backticks escaped.
-	const onelineBody = body.match(/^`((?:\\.|[^`\\])*)`$/);
-	if (onelineBody) {
-		body = onelineBody[1].replace(/\\(.)/g, '$1');
-	}
+	const body = fencedBody
+		? remainingBodyLines.join('\n')
+		: trimEdgeEmptyLines(remainingBodyLines).join('\n').trim();
 	if (body) {
 		requestPart.body = body;
 	}
@@ -1034,9 +1051,14 @@ function buildRequestUrl(url: string, queryParameters: QueryParameter[]): string
 	return queryString ? `${url}?${queryString}` : url;
 }
 
-// Encode one body line as a Hurl oneline string, escaping its own backslashes and backticks.
-function encodeOnelineBody(line: string): string {
-	return '`' + line.replace(/\\/g, '\\\\').replace(/`/g, '\\`') + '`';
+// A body needs the fenced form when the raw form would not come back unchanged: the
+// first line would parse as a header, or the body's own edge whitespace is meaningful.
+function bodyNeedsFence(body: string): boolean {
+	const firstLine = body.split('\n').find(line => line.trim() !== '') || '';
+	const asHeader = parseKeyValueLine(firstLine);
+	const readsAsHeader = asHeader !== null && isLikelyHeaderKey(asHeader.key);
+	const readsAsComment = body.split('\n').some(line => line.trim().startsWith('#'));
+	return readsAsHeader || readsAsComment || body !== body.trim();
 }
 
 function splitToLinesPreserveEmpty(content: string): string[] {
