@@ -221,10 +221,10 @@ function apiRequestItemToHurl(item: ApiRequestItem, options: SerializeRequestOpt
 	if (hasRawBody && !hasFormSection && !hasMultipartSection) {
 		lines.push('');
 		const rawBodyLines = splitToLinesPreserveEmpty(request.body || '');
-		const firstBodyLine = rawBodyLines.find(line => line.trim() !== '') || '';
-		if (firstBodyLine.trimStart().startsWith('```')) {
-			// Hurl has one fence marker, so a body that opens with it cannot be carried.
-			throw new Error('A request body whose first line starts with a fence cannot be represented in Hurl');
+		if (rawBodyLines.some(line => line.trimStart().startsWith('```'))) {
+			// Hurl has one fence marker and no escape for it, so a body containing a fence
+			// line cannot be carried, wherever that line sits.
+			throw new Error('A request body containing a line that starts with a fence cannot be represented in Hurl');
 		}
 		if (bodyNeedsFence(request.body || '')) {
 			// A fenced multiline body: the parser reads these lines back verbatim, so a body
@@ -625,6 +625,12 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 			continue;
 		}
 
+		if (!bodyStarted && /^`(?:\\.|[^`\\])*`$/.test(trimmed)) {
+			// A Hurl oneline string body on the way in; it is exported in the fenced form.
+			bodyLines.push(trimmed.slice(1, -1).replace(/\\(.)/g, '$1'));
+			continue;
+		}
+
 		if (!bodyStarted && trimmed.startsWith('```')) {
 			// A fenced multiline body: everything up to the closing fence is body, verbatim.
 			bodyStarted = true;
@@ -700,8 +706,10 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 		});
 	}
 
+	// Hurl keeps the newline before the closing fence in the payload, so a fenced body ends
+	// with one; the raw form is trimmed as before.
 	const body = fencedBody
-		? remainingBodyLines.join('\n')
+		? `${remainingBodyLines.join('\n')}\n`
 		: trimEdgeEmptyLines(remainingBodyLines).join('\n').trim();
 	if (body) {
 		requestPart.body = body;
@@ -907,7 +915,27 @@ function findResponseStartIndex(lines: string[], startIndex: number): number {
 }
 
 function parseKeyValueLine(line: string): { key: string; value: string } | null {
-	const separatorIndex = line.indexOf(':');
+	// The separator is the first colon outside a template expression, so a key such as
+	// {{name replace ":" "-"}} keeps its own colon.
+	let separatorIndex = -1;
+	let depth = 0;
+	for (let i = 0; i < line.length; i += 1) {
+		const two = line.slice(i, i + 2);
+		if (two === '{{') {
+			depth += 1;
+			i += 1;
+			continue;
+		}
+		if (two === '}}' && depth > 0) {
+			depth -= 1;
+			i += 1;
+			continue;
+		}
+		if (line[i] === ':' && depth === 0) {
+			separatorIndex = i;
+			break;
+		}
+	}
 	if (separatorIndex <= 0) {
 		return null;
 	}
@@ -1058,7 +1086,9 @@ function bodyNeedsFence(body: string): boolean {
 	const asHeader = parseKeyValueLine(firstLine);
 	const readsAsHeader = asHeader !== null && isLikelyHeaderKey(asHeader.key);
 	const readsAsComment = body.split('\n').some(line => line.trim().startsWith('#'));
-	return readsAsHeader || readsAsComment || body !== body.trim();
+	// A raw line wrapped in backticks would be read back as a Hurl oneline string body.
+	const readsAsOnelineString = /^`(?:\\.|[^`\\])*`$/.test(firstLine.trim());
+	return readsAsHeader || readsAsComment || readsAsOnelineString || body !== body.trim();
 }
 
 function splitToLinesPreserveEmpty(content: string): string[] {
