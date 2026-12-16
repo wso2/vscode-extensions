@@ -663,3 +663,42 @@ describe('header region boundaries', () => {
 		expect(item?.assertions).toEqual(['HTTP 200', 'headers.X#Trace == yes', 'headers.X-Other == ok']);
 	});
 });
+
+describe('body and key encoding', () => {
+	const collectionWith = (request: Record<string, unknown>): ApiCollection => ({
+		id: 'c-enc',
+		name: 'Collection',
+		folders: [],
+		rootItems: [{
+			id: 'r-enc',
+			name: 'r',
+			request: { id: 'r-enc', name: 'r', method: 'POST', url: 'https://example.com/x', queryParameters: [], headers: [], assertions: [], ...request } as never,
+			assertions: [],
+		}],
+	});
+
+	it('round-trips a body that contains backticks and a colon', () => {
+		const body = 'X\\#Trace: `value`';
+		const parsed = parseHurlCollection(apiCollectionToHurl(collectionWith({ body })));
+		expect(parsed.rootItems?.[0]?.request.body).toBe(body);
+	});
+
+	it('round-trips a body that is itself wrapped in backticks', () => {
+		const body = '`hello`';
+		const parsed = parseHurlCollection(apiCollectionToHurl(collectionWith({ body })));
+		expect(parsed.rootItems?.[0]?.request.body).toBe(body);
+	});
+
+	it('re-escapes a literal hash in an exported header key', () => {
+		const output = apiCollectionToHurl(collectionWith({ headers: [{ id: 'h', key: 'X#Trace', value: 'yes' }] }));
+		expect(output).toContain('X\\#Trace: yes');
+	});
+
+	it('leaves escapes inside a template expression alone', () => {
+		const key = '{{name replace "\\d" "x"}}';
+		const input = ['GET https://example.com/x', `${key}: yes`, '', 'HTTP 200'].join('\n');
+		const parsed = parseHurlCollection(input);
+		expect(parsed.rootItems?.[0]?.request.headers?.[0]?.key).toBe(key);
+		expect(apiCollectionToHurl(parsed)).toContain(`${key}: yes`);
+	});
+});

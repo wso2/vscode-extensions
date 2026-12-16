@@ -211,7 +211,7 @@ function apiRequestItemToHurl(item: ApiRequestItem, options: SerializeRequestOpt
 
 	const activeHeaders = (request.headers || []).filter(header => header?.key?.trim());
 	for (const header of activeHeaders) {
-		lines.push(`${header.key}: ${header.value ?? ''}`);
+		lines.push(`${escapeHeaderKey(header.key)}: ${header.value ?? ''}`);
 	}
 
 	const hasFormSection = Array.isArray(request.bodyFormUrlEncoded) && request.bodyFormUrlEncoded.length > 0;
@@ -223,9 +223,12 @@ function apiRequestItemToHurl(item: ApiRequestItem, options: SerializeRequestOpt
 		const rawBodyLines = splitToLinesPreserveEmpty(request.body || '');
 		const singleLine = rawBodyLines.length === 1 ? rawBodyLines[0] : null;
 		const asHeader = singleLine !== null ? parseKeyValueLine(singleLine) : null;
-		if (singleLine !== null && asHeader && isLikelyHeaderKey(asHeader.key)) {
-			// Without the backticks this line would be read back as a header, not a body.
-			lines.push('`' + singleLine + '`');
+		const wouldReadAsHeader = singleLine !== null && asHeader !== null && isLikelyHeaderKey(asHeader.key);
+		const isDelimiterShaped = singleLine !== null && /^`.*`$/.test(singleLine);
+		if (singleLine !== null && (wouldReadAsHeader || isDelimiterShaped)) {
+			// A Hurl oneline string body. Without it this line would come back as a header, or
+			// its own backticks would be read as the delimiters and stripped.
+			lines.push(encodeOnelineBody(singleLine));
 		} else {
 			lines.push(...rawBodyLines);
 		}
@@ -604,7 +607,7 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 			continue;
 		}
 
-		if (!bodyStarted && /^`[^`]*`$/.test(trimmed)) {
+		if (!bodyStarted && /^`(?:\\.|[^`\\])*`$/.test(trimmed)) {
 			// A Hurl oneline string body: the whole line is body, never a header.
 			bodyStarted = true;
 		}
@@ -677,10 +680,11 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 	}
 
 	let body = trimEdgeEmptyLines(remainingBodyLines).join('\n').trim();
-	// A body serialized as a Hurl oneline string is one line wrapped in backticks.
-	const onelineBody = body.match(/^`([^`\n]*)`$/);
+	// A body serialized as a Hurl oneline string is one line wrapped in backticks,
+	// with its own backslashes and backticks escaped.
+	const onelineBody = body.match(/^`((?:\\.|[^`\\])*)`$/);
 	if (onelineBody) {
-		body = onelineBody[1];
+		body = onelineBody[1].replace(/\\(.)/g, '$1');
 	}
 	if (body) {
 		requestPart.body = body;
@@ -907,10 +911,24 @@ function isLikelyHeaderKey(key: string): boolean {
 	return /^(?:[!#$%&'*+.^_`|~0-9A-Za-z-]|\{\{[^{}]*\}\}|\\.)+$/.test(key);
 }
 
+// A header key can mix literal characters with Hurl template segments. Escapes
+// belong to the literal parts; a template's contents pass through as written.
+const TEMPLATE_SEGMENT = /(\{\{[^{}]*\}\})/;
+
+function mapLiteralSegments(key: string, fn: (literal: string) => string): string {
+	return key.split(TEMPLATE_SEGMENT).map(part => (part.startsWith('{{') ? part : fn(part))).join('');
+}
+
 // A Hurl header key may escape a character that would otherwise end the key,
 // e.g. X\#Trace is the header X#Trace.
 function unescapeHeaderKey(key: string): string {
-	return key.replace(/\\(.)/g, '$1');
+	return mapLiteralSegments(key, literal => literal.replace(/\\(.)/g, '$1'));
+}
+
+// The inverse: a literal # in a header key has to be escaped again on the way out,
+// or the exported line reads as a key followed by a comment.
+function escapeHeaderKey(key: string): string {
+	return mapLiteralSegments(key, literal => literal.replace(/([#\\])/g, '\\$1'));
 }
 
 function parseRequestSectionName(line: string): RequestSectionName | null {
@@ -1014,6 +1032,11 @@ function buildRequestUrl(url: string, queryParameters: QueryParameter[]): string
 		.join('&');
 
 	return queryString ? `${url}?${queryString}` : url;
+}
+
+// Encode one body line as a Hurl oneline string, escaping its own backslashes and backticks.
+function encodeOnelineBody(line: string): string {
+	return '`' + line.replace(/\\/g, '\\\\').replace(/`/g, '\\`') + '`';
 }
 
 function splitToLinesPreserveEmpty(content: string): string[] {
