@@ -532,8 +532,12 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 		const trimmed = line.trim();
 
 		if (!trimmed) {
+			// A blank line ends the header region: everything after it is the body, even a
+			// line that would otherwise parse as a header, such as a templated one.
 			if (bodyStarted) {
 				bodyLines.push('');
+			} else {
+				bodyStarted = true;
 			}
 			continue;
 		}

@@ -356,6 +356,39 @@ describe('normalizeHurlCollectionPayload', () => {
 });
 
 describe('apiCollectionToHurl', () => {
+	it('keeps a request body that looks like a templated header', () => {
+		const collection: ApiCollection = {
+			id: 'c-body',
+			name: 'Collection',
+			folders: [],
+			rootItems: [
+				{
+					id: 'req-body',
+					name: 'Send template body',
+					request: {
+						id: 'req-body',
+						name: 'Send template body',
+						method: 'POST',
+						url: 'https://example.com/items',
+						queryParameters: [],
+						headers: [],
+						body: '{{key}}: value',
+						assertions: ['HTTP 200'],
+					},
+					assertions: ['HTTP 200'],
+				},
+			],
+		};
+
+		const output = apiCollectionToHurl(collection);
+		expect(output).toContain('{{key}}: value');
+
+		const parsed = parseHurlCollection(output);
+		const item = parsed.rootItems?.[0];
+		expect(item?.request.body).toBe('{{key}}: value');
+		expect(item?.request.headers ?? []).toEqual([]);
+	});
+
 	it('serializes ApiCollection with multiple requests into one hurl string', () => {
 		const collection: ApiCollection = {
 			id: 'c-1',
