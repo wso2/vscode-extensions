@@ -220,7 +220,15 @@ function apiRequestItemToHurl(item: ApiRequestItem, options: SerializeRequestOpt
 
 	if (hasRawBody && !hasFormSection && !hasMultipartSection) {
 		lines.push('');
-		lines.push(...splitToLinesPreserveEmpty(request.body || ''));
+		const rawBodyLines = splitToLinesPreserveEmpty(request.body || '');
+		const singleLine = rawBodyLines.length === 1 ? rawBodyLines[0] : null;
+		const asHeader = singleLine !== null ? parseKeyValueLine(singleLine) : null;
+		if (singleLine !== null && asHeader && isLikelyHeaderKey(asHeader.key)) {
+			// Without the backticks this line would be read back as a header, not a body.
+			lines.push('`' + singleLine + '`');
+		} else {
+			lines.push(...rawBodyLines);
+		}
 	}
 
 	if (hasFormSection) {
@@ -532,12 +540,8 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 		const trimmed = line.trim();
 
 		if (!trimmed) {
-			// A blank line ends the header region: everything after it is the body, even a
-			// line that would otherwise parse as a header, such as a templated one.
 			if (bodyStarted) {
 				bodyLines.push('');
-			} else {
-				bodyStarted = true;
 			}
 			continue;
 		}
@@ -600,13 +604,18 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 			continue;
 		}
 
+		if (!bodyStarted && /^`[^`]*`$/.test(trimmed)) {
+			// A Hurl oneline string body: the whole line is body, never a header.
+			bodyStarted = true;
+		}
+
 		if (!bodyStarted) {
 			const header = parseKeyValueLine(line);
 			if (header && isLikelyHeaderKey(header.key)) {
 				headerCount += 1;
 				headers.push({
 					id: `header-${requestIndex}-${headerCount}`,
-					key: header.key,
+					key: unescapeHeaderKey(header.key),
 					value: header.value
 				});
 				continue;
@@ -667,7 +676,12 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 		});
 	}
 
-	const body = trimEdgeEmptyLines(remainingBodyLines).join('\n').trim();
+	let body = trimEdgeEmptyLines(remainingBodyLines).join('\n').trim();
+	// A body serialized as a Hurl oneline string is one line wrapped in backticks.
+	const onelineBody = body.match(/^`([^`\n]*)`$/);
+	if (onelineBody) {
+		body = onelineBody[1];
+	}
 	if (body) {
 		requestPart.body = body;
 	}
@@ -746,7 +760,7 @@ function parseResponsePart(lines: string[]): string[] {
 
 		const header = parseKeyValueLine(line);
 		if (header && isLikelyHeaderKey(header.key)) {
-			assertions.push(`headers.${header.key} == ${header.value}`);
+			assertions.push(`headers.${unescapeHeaderKey(header.key)} == ${header.value}`);
 			continue;
 		}
 
@@ -890,7 +904,13 @@ function isLikelyHeaderKey(key: string): boolean {
 	// A header name may carry Hurl template segments, e.g. {{header_name}} or X-{{suffix}}.
 	// Braces only count as part of a key in a {{...}} pair, so a JSON body line such as
 	// {"ok": true} is still not read as a header.
-	return /^(?:[!#$%&'*+.^_`|~0-9A-Za-z-]|\{\{[^{}]*\}\})+$/.test(key);
+	return /^(?:[!#$%&'*+.^_`|~0-9A-Za-z-]|\{\{[^{}]*\}\}|\\.)+$/.test(key);
+}
+
+// A Hurl header key may escape a character that would otherwise end the key,
+// e.g. X\#Trace is the header X#Trace.
+function unescapeHeaderKey(key: string): string {
+	return key.replace(/\\(.)/g, '$1');
 }
 
 function parseRequestSectionName(line: string): RequestSectionName | null {

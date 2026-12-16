@@ -642,3 +642,24 @@ describe('apiCollectionToHurl', () => {
 		expect(post?.assertions).toContain('HTTP 201');
 	});
 });
+
+describe('header region boundaries', () => {
+	it('keeps headers that follow a blank line', () => {
+		const input = ['GET https://example.com/x', 'Accept: a', '', 'Authorization: b', '', 'HTTP 200'].join('\n');
+
+		const collection = parseHurlCollection(input);
+		const item = collection.rootItems?.[0];
+
+		expect(item?.request.headers?.map(h => h.key)).toEqual(['Accept', 'Authorization']);
+		expect(item?.request.body).toBeUndefined();
+	});
+
+	it('accepts an escaped header key and keeps the headers after it', () => {
+		const input = ['GET https://example.com/x', 'HTTP 200', 'X\\#Trace: yes', 'X-Other: ok'].join('\n');
+
+		const collection = parseHurlCollection(input);
+		const item = collection.rootItems?.[0];
+
+		expect(item?.assertions).toEqual(['HTTP 200', 'headers.X#Trace == yes', 'headers.X-Other == ok']);
+	});
+});
