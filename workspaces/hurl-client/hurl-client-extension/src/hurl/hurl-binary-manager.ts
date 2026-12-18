@@ -99,6 +99,7 @@ export class HurlBinaryManager {
 	/** Managed binaries that ran `hurl --version` successfully this session. */
 	private readonly verifiedBinaries = new Map<string, Promise<void>>();
 	private readonly runner = createHurlRunner();
+	private pathFallbackNotified = false;
 
 	constructor(private readonly context: vscode.ExtensionContext) {}
 
@@ -143,7 +144,12 @@ export class HurlBinaryManager {
 
 			const pathHurl = await this.runner.verifyEnvironment('hurl');
 			if (pathHurl.available) {
-				log.warn(`Using ${pathHurl.version ?? 'hurl'} from PATH instead of the managed binary.`);
+				// The first line of `hurl --version` also lists libcurl and its
+				// libraries; "hurl 7.1.0" is enough here.
+				const pathVersion = pathHurl.version?.match(/^hurl\s+\S+/)?.[0] ?? 'hurl';
+				const fallback = `Using ${pathVersion} from PATH instead of the managed hurl ${version}.`;
+				log.warn(fallback);
+				this.notifyPathFallback(fallback);
 				return 'hurl';
 			}
 
@@ -155,6 +161,25 @@ export class HurlBinaryManager {
 			}
 			throw error instanceof Error ? error : new Error(message);
 		}
+	}
+
+	/**
+	 * Tells the user, once a session, that a hurl from PATH runs in place of
+	 * the managed one. It may be an older version whose output the report
+	 * parser reads differently, so it should not be swapped in silently.
+	 */
+	private notifyPathFallback(message: string): void {
+		if (this.pathFallbackNotified) {
+			return;
+		}
+		this.pathFallbackNotified = true;
+		void vscode.window
+			.showWarningMessage(`Hurl Client: the managed hurl could not start. ${message}`, 'Show Output')
+			.then(action => {
+				if (action === 'Show Output') {
+					getOutputChannel().show();
+				}
+			});
 	}
 
 	private async promptForRepair(message: string, version: string): Promise<string | undefined> {

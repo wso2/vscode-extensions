@@ -191,7 +191,8 @@ export class HurlRunnerImpl implements HurlRunner {
 					diagnostics: {
 						commandLine: [resolvedCommand],
 						warnings,
-						exitCode: 1
+						// The probe's own exit code, e.g. 0xC0000135 when a DLL is missing.
+						exitCode: envInfo.exitCode ?? 1
 					},
 					forcedStatus: 'error'
 				});

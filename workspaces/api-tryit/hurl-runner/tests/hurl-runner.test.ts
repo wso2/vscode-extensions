@@ -268,6 +268,7 @@ describe('HurlRunnerImpl', () => {
 		expect(result.status).toBe('error');
 		expect(result.files).toHaveLength(0);
 		expect(result.diagnostics.warnings.join('\n')).toContain('STATUS_DLL_NOT_FOUND');
+		expect(result.diagnostics.exitCode).toBe(3221225781);
 	});
 
 	it('uses configured command path for environment verification and execution', async () => {

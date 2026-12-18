@@ -51,23 +51,38 @@ export function logHurlRun(result: HurlRunResult): void {
 		if (file.errorMessage) {
 			log.warn(`${path.basename(file.filePath)}: ${file.errorMessage}`);
 		}
-		// With --verbose in hurl-client.extraArgs, hurl's stderr echoes
-		// request headers, and with --very-verbose request bodies, which can
-		// hold credentials. Header values are masked, and the rest stays at
-		// debug level, which is neither shown nor written to disk unless the
-		// user raises the log level for this channel.
-		const stderr = file.stderr?.trim();
+		// hurl's errors and warnings stay at debug level, which is neither
+		// shown nor written to disk unless the user raises the log level
+		// for this channel.
+		const stderr = file.stderr ? withoutVerboseOutput(file.stderr) : '';
 		if (stderr) {
-			log.debug(`hurl stderr for ${path.basename(file.filePath)}:\n${maskRequestHeaders(stderr)}`);
+			log.debug(`hurl stderr for ${path.basename(file.filePath)}:\n${stderr}`);
 		}
 	}
 }
 
-/** Masks the values of request headers (`> Name: value`) in hurl's verbose output. */
-function maskRequestHeaders(text: string): string {
-	// Header names are RFC 9110 tokens (no spaces), so the request line
-	// (`> GET http://...`) is left as is.
-	return text.replace(/^(\s*>\s*[!#$%&'*+.^_`|~0-9A-Za-z-]+:)[^\r\n]*/gm, '$1 ***');
+// eslint-disable-next-line no-control-regex
+const ANSI_ESCAPE = /\x1b\[[0-9;]*m/g;
+
+/**
+ * Drops the output that --verbose and --very-verbose (from
+ * hurl-client.extraArgs) add to hurl's stderr, keeping its errors and
+ * warnings. That output echoes request headers (as `* Name: value` and
+ * `> Name: value`), the equivalent curl command with its --header, --user
+ * and --cookie values, variables, the cookie store and request bodies, any
+ * of which can hold credentials. hurl starts every such line with `*`, `>`
+ * or `<`; masking each form instead would miss new ones.
+ */
+export function withoutVerboseOutput(stderr: string): string {
+	const lines = stderr.replace(ANSI_ESCAPE, '').split(/\r?\n/);
+	const kept = lines.filter(line => !/^[*<>]/.test(line));
+	const omitted = lines.length - kept.length;
+	const text = kept.join('\n').trim();
+	if (omitted === 0) {
+		return text;
+	}
+	const note = `(${omitted} lines of hurl's verbose output are not logged, as they can contain credentials.)`;
+	return text ? `${text}\n${note}` : note;
 }
 
 /**
