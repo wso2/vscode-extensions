@@ -211,7 +211,7 @@ function apiRequestItemToHurl(item: ApiRequestItem, options: SerializeRequestOpt
 
 	const activeHeaders = (request.headers || []).filter(header => header?.key?.trim());
 	for (const header of activeHeaders) {
-		lines.push(`${header.key}: ${header.value ?? ''}`);
+		lines.push(`${escapeHeaderKey(header.key)}: ${header.value ?? ''}`);
 	}
 
 	const hasFormSection = Array.isArray(request.bodyFormUrlEncoded) && request.bodyFormUrlEncoded.length > 0;
@@ -220,7 +220,21 @@ function apiRequestItemToHurl(item: ApiRequestItem, options: SerializeRequestOpt
 
 	if (hasRawBody && !hasFormSection && !hasMultipartSection) {
 		lines.push('');
-		lines.push(...splitToLinesPreserveEmpty(request.body || ''));
+		const rawBodyLines = splitToLinesPreserveEmpty(request.body || '');
+		if (rawBodyLines.some(line => line.trimStart().startsWith('```'))) {
+			// Hurl has one fence marker and no escape for it, so a body containing a fence
+			// line cannot be carried, wherever that line sits.
+			throw new Error('A request body containing a line that starts with a fence cannot be represented in Hurl');
+		}
+		if (bodyNeedsFence(request.body || '')) {
+			// A fenced multiline body: the parser reads these lines back verbatim, so a body
+			// whose first line looks like a header, or whose edge whitespace matters, survives.
+			lines.push('```');
+			lines.push(...rawBodyLines);
+			lines.push('```');
+		} else {
+			lines.push(...rawBodyLines);
+		}
 	}
 
 	if (hasFormSection) {
@@ -523,6 +537,8 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 
 	let activeSection: RequestSectionName | null = null;
 	let bodyStarted = false;
+	let fenceOpen = false;
+	let fencedBody = false;
 	let headerCount = 0;
 	let queryCount = initialQueryCount;
 	let formCount = 0;
@@ -530,6 +546,19 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 
 	for (const line of lines) {
 		const trimmed = line.trim();
+
+		if (fenceOpen) {
+			// Inside a fenced body every line is body, including blanks and lines that would
+			// otherwise read as comments; only the closing fence ends it.
+			if (trimmed === '```') {
+				fenceOpen = false;
+				// The body ended with the fence; nothing after it belongs to the body.
+				bodyStarted = false;
+			} else {
+				bodyLines.push(line);
+			}
+			continue;
+		}
 
 		if (!trimmed) {
 			if (bodyStarted) {
@@ -596,13 +625,27 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 			continue;
 		}
 
+		if (!bodyStarted && /^`(?:\\.|[^`\\])*`$/.test(trimmed)) {
+			// A Hurl oneline string body on the way in; it is exported in the fenced form.
+			bodyLines.push(trimmed.slice(1, -1).replace(/\\(.)/g, '$1'));
+			continue;
+		}
+
+		if (!bodyStarted && trimmed.startsWith('```')) {
+			// A fenced multiline body: everything up to the closing fence is body, verbatim.
+			bodyStarted = true;
+			fencedBody = true;
+			fenceOpen = true;
+			continue;
+		}
+
 		if (!bodyStarted) {
 			const header = parseKeyValueLine(line);
 			if (header && isLikelyHeaderKey(header.key)) {
 				headerCount += 1;
 				headers.push({
 					id: `header-${requestIndex}-${headerCount}`,
-					key: header.key,
+					key: unescapeHeaderKey(header.key),
 					value: header.value
 				});
 				continue;
@@ -663,7 +706,11 @@ function parseRequestPart(lines: string[], requestIndex: number, initialQueryCou
 		});
 	}
 
-	const body = trimEdgeEmptyLines(remainingBodyLines).join('\n').trim();
+	// Hurl keeps the newline before the closing fence in the payload, so a fenced body ends
+	// with one; the raw form is trimmed as before.
+	const body = fencedBody
+		? `${remainingBodyLines.join('\n')}\n`
+		: trimEdgeEmptyLines(remainingBodyLines).join('\n').trim();
 	if (body) {
 		requestPart.body = body;
 	}
@@ -741,8 +788,8 @@ function parseResponsePart(lines: string[]): string[] {
 		}
 
 		const header = parseKeyValueLine(line);
-		if (header) {
-			assertions.push(`headers.${header.key} == ${header.value}`);
+		if (header && isLikelyHeaderKey(header.key)) {
+			assertions.push(`headers.${unescapeHeaderKey(header.key)} == ${header.value}`);
 			continue;
 		}
 
@@ -868,7 +915,27 @@ function findResponseStartIndex(lines: string[], startIndex: number): number {
 }
 
 function parseKeyValueLine(line: string): { key: string; value: string } | null {
-	const separatorIndex = line.indexOf(':');
+	// The separator is the first colon outside a template expression, so a key such as
+	// {{name replace ":" "-"}} keeps its own colon.
+	let separatorIndex = -1;
+	let depth = 0;
+	for (let i = 0; i < line.length; i += 1) {
+		const two = line.slice(i, i + 2);
+		if (two === '{{') {
+			depth += 1;
+			i += 1;
+			continue;
+		}
+		if (two === '}}' && depth > 0) {
+			depth -= 1;
+			i += 1;
+			continue;
+		}
+		if (line[i] === ':' && depth === 0) {
+			separatorIndex = i;
+			break;
+		}
+	}
 	if (separatorIndex <= 0) {
 		return null;
 	}
@@ -883,7 +950,30 @@ function parseKeyValueLine(line: string): { key: string; value: string } | null 
 }
 
 function isLikelyHeaderKey(key: string): boolean {
-	return /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key);
+	// A header name may carry Hurl template segments, e.g. {{header_name}} or X-{{suffix}}.
+	// Braces only count as part of a key in a {{...}} pair, so a JSON body line such as
+	// {"ok": true} is still not read as a header.
+	return /^(?:[!#$%&'*+.^_`|~0-9A-Za-z-]|\{\{[^{}]*\}\}|\\.)+$/.test(key);
+}
+
+// A header key can mix literal characters with Hurl template segments. Escapes
+// belong to the literal parts; a template's contents pass through as written.
+const TEMPLATE_SEGMENT = /(\{\{[^{}]*\}\})/;
+
+function mapLiteralSegments(key: string, fn: (literal: string) => string): string {
+	return key.split(TEMPLATE_SEGMENT).map(part => (part.startsWith('{{') ? part : fn(part))).join('');
+}
+
+// A Hurl header key may escape a character that would otherwise end the key,
+// e.g. X\#Trace is the header X#Trace.
+function unescapeHeaderKey(key: string): string {
+	return mapLiteralSegments(key, literal => literal.replace(/\\(.)/g, '$1'));
+}
+
+// The inverse: a literal # in a header key has to be escaped again on the way out,
+// or the exported line reads as a key followed by a comment.
+function escapeHeaderKey(key: string): string {
+	return mapLiteralSegments(key, literal => literal.replace(/([#\\])/g, '\\$1'));
 }
 
 function parseRequestSectionName(line: string): RequestSectionName | null {
@@ -987,6 +1077,18 @@ function buildRequestUrl(url: string, queryParameters: QueryParameter[]): string
 		.join('&');
 
 	return queryString ? `${url}?${queryString}` : url;
+}
+
+// A body needs the fenced form when the raw form would not come back unchanged: the
+// first line would parse as a header, or the body's own edge whitespace is meaningful.
+function bodyNeedsFence(body: string): boolean {
+	const firstLine = body.split('\n').find(line => line.trim() !== '') || '';
+	const asHeader = parseKeyValueLine(firstLine);
+	const readsAsHeader = asHeader !== null && isLikelyHeaderKey(asHeader.key);
+	const readsAsComment = body.split('\n').some(line => line.trim().startsWith('#'));
+	// A raw line wrapped in backticks would be read back as a Hurl oneline string body.
+	const readsAsOnelineString = /^`(?:\\.|[^`\\])*`$/.test(firstLine.trim());
+	return readsAsHeader || readsAsComment || readsAsOnelineString || body !== body.trim();
 }
 
 function splitToLinesPreserveEmpty(content: string): string[] {
