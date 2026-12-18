@@ -102,7 +102,9 @@ export class ChildProcessAdapter implements ProcessAdapter {
 					child.kill('SIGKILL');
 					// Settle now rather than on 'close', which waits for the
 					// child's stdio to end and may never come if the kill fails
-					// or another process holds its pipes open.
+					// or another process holds its pipes open, e.g. a wrapper
+					// script's own child. Our ends of the pipes are closed too,
+					// so such a process cannot keep adding output to this call.
 					finalize({
 						exitCode: null,
 						stdout,
@@ -110,6 +112,8 @@ export class ChildProcessAdapter implements ProcessAdapter {
 						timedOut,
 						cancelled
 					});
+					child?.stdout?.destroy();
+					child?.stderr?.destroy();
 				}, options.timeoutMs);
 			}
 

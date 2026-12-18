@@ -281,6 +281,43 @@ describe('HurlRunnerImpl', () => {
 		expect(Date.now() - started).toBeLessThan(5000);
 	});
 
+	it('ChildProcessAdapter closes its pipes on timeout, even when a descendant holds them', async () => {
+		// A wrapper whose own child inherits its stdio and keeps writing.
+		// Killing the wrapper leaves that child running; once our ends of
+		// the pipes are closed, its next write fails and it exits.
+		const writer = 'setInterval(() => process.stdout.write("x"), 20)';
+		const wrapper = [
+			'const { spawn } = require("child_process");',
+			`const child = spawn(process.execPath, ["-e", ${JSON.stringify(writer)}], { stdio: "inherit" });`,
+			'process.stderr.write(`pid:${child.pid}\\n`);',
+			'setInterval(() => {}, 1000);'
+		].join('\n');
+
+		const result = await new ChildProcessAdapter().exec(process.execPath, ['-e', wrapper], { timeoutMs: 500 });
+		const pid = Number(/pid:(\d+)/.exec(result.stderr)?.[1]);
+		expect(pid).toBeGreaterThan(0);
+
+		const isRunning = (): boolean => {
+			try {
+				process.kill(pid, 0);
+				return true;
+			} catch {
+				return false;
+			}
+		};
+		try {
+			for (let i = 0; i < 50 && isRunning(); i++) {
+				await new Promise(resolve => setTimeout(resolve, 100));
+			}
+			expect(result.timedOut).toBe(true);
+			expect(isRunning()).toBe(false);
+		} finally {
+			if (isRunning()) {
+				process.kill(pid, 'SIGKILL');
+			}
+		}
+	});
+
 	it('run surfaces why hurl could not start in its diagnostics', async () => {
 		const collection = await createCollection(['a.hurl']);
 		createdDirs.push(collection.root);
