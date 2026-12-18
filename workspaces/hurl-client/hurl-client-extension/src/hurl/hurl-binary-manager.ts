@@ -196,7 +196,6 @@ export class HurlBinaryManager {
 				await this.ensureRunnable(binaryPath);
 				return binaryPath;
 			}
-			this.verifiedBinaries.delete(binaryPath);
 			getOutputChannel().info(`Installing hurl ${version} from ${asset.downloadUrl}`);
 
 			const versionRoot = this.getVersionRoot(version);
@@ -242,6 +241,10 @@ export class HurlBinaryManager {
 			await fs.rm(workRoot, { recursive: true, force: true });
 
 			progress?.report({ message: 'Checking that hurl runs' });
+			// Dropped only now that the new binary is in place: a check that a
+			// concurrent run started during the download ran against the old
+			// binary, and must not stand in for checking this one.
+			this.verifiedBinaries.delete(binaryPath);
 			await this.ensureRunnable(binaryPath);
 			return binaryPath;
 		};
@@ -308,8 +311,16 @@ export class HurlBinaryManager {
 			if (installed && bundled.equals(installed)) {
 				continue;
 			}
-			await fs.copyFile(sourcePath, targetPath);
-			getOutputChannel().info(`Copied the bundled ${fileName} next to ${binaryDir}`);
+			try {
+				await fs.copyFile(sourcePath, targetPath);
+				getOutputChannel().info(`Copied the bundled ${fileName} next to ${binaryDir}`);
+			} catch (error) {
+				// A differing copy can still be locked by a running hurl.exe.
+				// Carry on: the `hurl --version` check decides whether the
+				// binary runs with what is already there.
+				const reason = error instanceof Error ? error.message : String(error);
+				getOutputChannel().warn(`Could not copy the bundled ${fileName} to ${binaryDir}: ${reason}`);
+			}
 		}
 	}
 

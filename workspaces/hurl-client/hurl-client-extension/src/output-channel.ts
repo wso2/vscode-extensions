@@ -48,11 +48,26 @@ export function logHurlRun(result: HurlRunResult): void {
 		log.warn(warning);
 	}
 	for (const file of result.files) {
+		if (file.errorMessage) {
+			log.warn(`${path.basename(file.filePath)}: ${file.errorMessage}`);
+		}
+		// With --verbose in hurl-client.extraArgs, hurl's stderr echoes
+		// request headers, and with --very-verbose request bodies, which can
+		// hold credentials. Header values are masked, and the rest stays at
+		// debug level, which is neither shown nor written to disk unless the
+		// user raises the log level for this channel.
 		const stderr = file.stderr?.trim();
 		if (stderr) {
-			log.info(`hurl stderr for ${path.basename(file.filePath)}:\n${stderr}`);
+			log.debug(`hurl stderr for ${path.basename(file.filePath)}:\n${maskRequestHeaders(stderr)}`);
 		}
 	}
+}
+
+/** Masks the values of request headers (`> Name: value`) in hurl's verbose output. */
+function maskRequestHeaders(text: string): string {
+	// Header names are RFC 9110 tokens (no spaces), so the request line
+	// (`> GET http://...`) is left as is.
+	return text.replace(/^(\s*>\s*[!#$%&'*+.^_`|~0-9A-Za-z-]+:)[^\r\n]*/gm, '$1 ***');
 }
 
 /**
@@ -71,14 +86,25 @@ function formatCommandLine(args: string[]): string {
 		.join(' ');
 }
 
-/** Masks `--option=value` forms, which clap-based CLIs such as hurl accept. */
+/**
+ * Masks values attached to the option in the same argument, which
+ * clap-based CLIs such as hurl accept: `--user=name:pass`, `-uname:pass`
+ * and `-u=name:pass`.
+ */
 function maskInlineOptionValue(arg: string): string {
-	const separator = arg.indexOf('=');
-	if (!arg.startsWith('--') || separator < 0) {
-		return arg;
+	if (arg.startsWith('--')) {
+		const separator = arg.indexOf('=');
+		const option = separator < 0 ? '' : arg.slice(0, separator);
+		return SENSITIVE_OPTIONS.has(option) ? `${option}=${maskOptionValue(option, arg.slice(separator + 1))}` : arg;
 	}
-	const option = arg.slice(0, separator);
-	return SENSITIVE_OPTIONS.has(option) ? `${option}=${maskOptionValue(option, arg.slice(separator + 1))}` : arg;
+	const shortOption = arg.slice(0, 2);
+	if (arg.length > 2 && SENSITIVE_OPTIONS.has(shortOption)) {
+		const value = arg.slice(2);
+		return value.startsWith('=')
+			? `${shortOption}=${maskOptionValue(shortOption, value.slice(1))}`
+			: `${shortOption}${maskOptionValue(shortOption, value)}`;
+	}
+	return arg;
 }
 
 function maskOptionValue(option: string, value: string): string {
