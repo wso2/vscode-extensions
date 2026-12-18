@@ -55,6 +55,12 @@ export function describeProcessFailure(command: string, result: ProcessExecResul
 		return `Failed to start ${command}: ${result.error}`;
 	}
 
+	if (result.timedOut) {
+		const stderr = result.stderr.trim();
+		const summary = `${command} did not finish in time and was stopped.`;
+		return stderr ? `${summary}\n${stderr}` : summary;
+	}
+
 	const exitCode = formatExitCode(result.exitCode);
 	const loaderFailure = result.exitCode === null ? undefined : WINDOWS_LOADER_FAILURES[result.exitCode >>> 0];
 	const summary = loaderFailure

@@ -20,7 +20,7 @@ import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 import { HurlRunnerImpl } from '../src/hurl-runner';
-import { ProcessAdapter, ProcessExecOptions, ProcessExecResult } from '../src/process-adapter';
+import { ChildProcessAdapter, ProcessAdapter, ProcessExecOptions, ProcessExecResult } from '../src/process-adapter';
 import { HurlRunEvent } from '../src/types';
 
 interface MockScenario {
@@ -249,6 +249,36 @@ describe('HurlRunnerImpl', () => {
 
 		expect(env.available).toBe(false);
 		expect(env.errorMessage).toBe('Failed to start hurl: spawn hurl ENOENT');
+	});
+
+	it('verifyEnvironment bounds the version check and reports one that hangs', async () => {
+		const adapter = new MockProcessAdapter(new Map(), {
+			exitCode: null,
+			stdout: '',
+			stderr: '',
+			timedOut: true,
+			cancelled: false
+		});
+		const runner = createRunner(adapter);
+
+		const env = await runner.verifyEnvironment();
+
+		expect(adapter.calls[0].options?.timeoutMs).toBeGreaterThan(0);
+		expect(env.available).toBe(false);
+		expect(env.errorMessage).toBe('hurl did not finish in time and was stopped.');
+	});
+
+	it('ChildProcessAdapter settles a timed-out process on its timer', async () => {
+		const started = Date.now();
+		const result = await new ChildProcessAdapter().exec(
+			process.execPath,
+			['-e', 'setInterval(() => {}, 1000)'],
+			{ timeoutMs: 200 }
+		);
+
+		expect(result.timedOut).toBe(true);
+		expect(result.exitCode).toBeNull();
+		expect(Date.now() - started).toBeLessThan(5000);
 	});
 
 	it('run surfaces why hurl could not start in its diagnostics', async () => {

@@ -100,6 +100,16 @@ export class ChildProcessAdapter implements ProcessAdapter {
 				timeoutHandle = setTimeout(() => {
 					timedOut = true;
 					child.kill('SIGKILL');
+					// Settle now rather than on 'close', which waits for the
+					// child's stdio to end and may never come if the kill fails
+					// or another process holds its pipes open.
+					finalize({
+						exitCode: null,
+						stdout,
+						stderr,
+						timedOut,
+						cancelled
+					});
 				}, options.timeoutMs);
 			}
 

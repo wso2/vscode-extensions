@@ -58,6 +58,8 @@ interface ExecutionContext {
 	globalExitCode?: number;
 }
 
+const VERSION_PROBE_TIMEOUT_MS = 15_000;
+
 interface SingleFileExecutionResult {
 	fileResult: HurlFileResult;
 	exitCode: number | null;
@@ -80,8 +82,13 @@ export class HurlRunnerImpl implements HurlRunner {
 
 	async verifyEnvironment(commandPath?: string): Promise<HurlEnvironmentInfo> {
 		const resolvedCommand = commandPath || this.command;
-		const result = await this.processAdapter.exec(resolvedCommand, ['--version']);
-		if (result.exitCode !== 0 || result.error) {
+		// Bounded so a binary that hangs fails the check instead of holding up
+		// every run that waits on it. Generous, as a first start on Windows
+		// can be slowed by antivirus scanning.
+		const result = await this.processAdapter.exec(resolvedCommand, ['--version'], {
+			timeoutMs: VERSION_PROBE_TIMEOUT_MS
+		});
+		if (result.exitCode !== 0 || result.error || result.timedOut) {
 			return {
 				available: false,
 				command: resolvedCommand,

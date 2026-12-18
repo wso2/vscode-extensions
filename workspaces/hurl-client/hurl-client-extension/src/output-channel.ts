@@ -89,37 +89,68 @@ export function withoutVerboseOutput(stderr: string): string {
  * Options whose value can carry credentials or other secrets. The log is
  * also written to disk, so their values are masked.
  */
-const SENSITIVE_OPTIONS = new Set(['--variable', '--secret', '--user', '-u', '--header', '-H', '--proxy', '-x']);
+const SENSITIVE_LONG_OPTIONS = new Set(['--variable', '--secret', '--user', '--header', '--proxy', '--cert']);
+/** Short forms: -u (--user), -H (--header), -x (--proxy), -E (--cert, which takes CERTIFICATE[:PASSWORD]). */
+const SENSITIVE_SHORT_OPTIONS = new Set(['u', 'H', 'x', 'E']);
 
 function formatCommandLine(args: string[]): string {
 	return args
 		.map((arg, index) => {
-			const option = index > 0 ? args[index - 1] : '';
-			const value = SENSITIVE_OPTIONS.has(option) ? maskOptionValue(option, arg) : maskInlineOptionValue(arg);
+			const option = index > 0 ? optionTakingNextArg(args[index - 1]) : undefined;
+			const value = option ? maskOptionValue(option, arg) : maskInlineOptionValue(arg);
 			return /[\s"]/.test(value) ? JSON.stringify(value) : value;
 		})
 		.join(' ');
 }
 
 /**
- * Masks values attached to the option in the same argument, which
- * clap-based CLIs such as hurl accept: `--user=name:pass`, `-uname:pass`
- * and `-u=name:pass`.
+ * Returns the sensitive option in a short-option argument, which clap-based
+ * CLIs such as hurl let users cluster (`-ku` is `-k -u`), with its index.
+ * Everything after it in the argument is its value. An option letter that
+ * is really part of an earlier option's value (`o` in `-oout.json`) makes
+ * this mask more than it needs to, never less.
+ */
+function findSensitiveShortOption(arg: string): { option: string; index: number } | undefined {
+	if (!/^-[^-]/.test(arg)) {
+		return undefined;
+	}
+	for (let index = 1; index < arg.length; index++) {
+		if (SENSITIVE_SHORT_OPTIONS.has(arg[index])) {
+			return { option: `-${arg[index]}`, index };
+		}
+	}
+	return undefined;
+}
+
+/** The sensitive option whose value is the next argument (`-u value`, `-ku value`), if any. */
+function optionTakingNextArg(arg: string): string | undefined {
+	if (SENSITIVE_LONG_OPTIONS.has(arg)) {
+		return arg;
+	}
+	const short = findSensitiveShortOption(arg);
+	return short && short.index === arg.length - 1 ? short.option : undefined;
+}
+
+/**
+ * Masks values attached to the option in the same argument, which hurl
+ * accepts: `--user=name:pass`, `-uname:pass`, `-u=name:pass` and the same
+ * after other short options (`-kuname:pass`).
  */
 function maskInlineOptionValue(arg: string): string {
 	if (arg.startsWith('--')) {
 		const separator = arg.indexOf('=');
 		const option = separator < 0 ? '' : arg.slice(0, separator);
-		return SENSITIVE_OPTIONS.has(option) ? `${option}=${maskOptionValue(option, arg.slice(separator + 1))}` : arg;
+		return SENSITIVE_LONG_OPTIONS.has(option) ? `${option}=${maskOptionValue(option, arg.slice(separator + 1))}` : arg;
 	}
-	const shortOption = arg.slice(0, 2);
-	if (arg.length > 2 && SENSITIVE_OPTIONS.has(shortOption)) {
-		const value = arg.slice(2);
-		return value.startsWith('=')
-			? `${shortOption}=${maskOptionValue(shortOption, value.slice(1))}`
-			: `${shortOption}${maskOptionValue(shortOption, value)}`;
+	const short = findSensitiveShortOption(arg);
+	if (!short || short.index === arg.length - 1) {
+		return arg;
 	}
-	return arg;
+	const prefix = arg.slice(0, short.index + 1);
+	const value = arg.slice(short.index + 1);
+	return value.startsWith('=')
+		? `${prefix}=${maskOptionValue(short.option, value.slice(1))}`
+		: `${prefix}${maskOptionValue(short.option, value)}`;
 }
 
 function maskOptionValue(option: string, value: string): string {
