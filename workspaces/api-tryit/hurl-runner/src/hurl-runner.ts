@@ -22,6 +22,7 @@ import * as path from 'path';
 import { discoverHurlFiles } from './discovery';
 import { HurlRunnerError } from './errors';
 import { ChildProcessAdapter, ProcessAdapter } from './process-adapter';
+import { describeProcessFailure } from './process-failure';
 import { parseFileResult } from './report-parser';
 import {
 	HurlDiscoveryResult,
@@ -84,7 +85,8 @@ export class HurlRunnerImpl implements HurlRunner {
 			return {
 				available: false,
 				command: resolvedCommand,
-				errorMessage: result.error || result.stderr || 'hurl command is not available'
+				exitCode: result.exitCode,
+				errorMessage: describeProcessFailure(resolvedCommand, result)
 			};
 		}
 

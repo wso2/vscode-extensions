@@ -197,6 +197,79 @@ describe('HurlRunnerImpl', () => {
 		expect(env.version).toBe('hurl 5.0.0');
 	});
 
+	it.each([
+		['unsigned, as Node reports it', 3221225781],
+		['signed, as PowerShell prints it', -1073741515]
+	])('verifyEnvironment explains a Windows binary missing its DLLs (%s)', async (_label, exitCode) => {
+		const adapter = new MockProcessAdapter(new Map(), {
+			exitCode,
+			stdout: '',
+			stderr: '',
+			timedOut: false,
+			cancelled: false
+		});
+		const runner = createRunner(adapter);
+
+		const env = await runner.verifyEnvironment('C:\\hurl\\hurl.exe');
+
+		expect(env.available).toBe(false);
+		expect(env.exitCode).toBe(exitCode);
+		expect(env.errorMessage).toContain('C:\\hurl\\hurl.exe could not start');
+		expect(env.errorMessage).toContain('VCRUNTIME140.dll');
+		expect(env.errorMessage).toContain('0xC0000135');
+	});
+
+	it('verifyEnvironment reports the exit code and stderr of a failing binary', async () => {
+		const adapter = new MockProcessAdapter(new Map(), {
+			exitCode: 2,
+			stdout: '',
+			stderr: 'error: unexpected argument\n',
+			timedOut: false,
+			cancelled: false
+		});
+		const runner = createRunner(adapter);
+
+		const env = await runner.verifyEnvironment('/opt/tools/hurl');
+
+		expect(env.errorMessage).toBe('/opt/tools/hurl exited with exit code 2.\nerror: unexpected argument');
+	});
+
+	it('verifyEnvironment reports a binary that cannot be spawned', async () => {
+		const adapter = new MockProcessAdapter(new Map(), {
+			exitCode: null,
+			stdout: '',
+			stderr: '',
+			timedOut: false,
+			cancelled: false,
+			error: 'spawn hurl ENOENT'
+		});
+		const runner = createRunner(adapter);
+
+		const env = await runner.verifyEnvironment();
+
+		expect(env.available).toBe(false);
+		expect(env.errorMessage).toBe('Failed to start hurl: spawn hurl ENOENT');
+	});
+
+	it('run surfaces why hurl could not start in its diagnostics', async () => {
+		const collection = await createCollection(['a.hurl']);
+		createdDirs.push(collection.root);
+		const adapter = new MockProcessAdapter(new Map(), {
+			exitCode: 3221225781,
+			stdout: '',
+			stderr: '',
+			timedOut: false,
+			cancelled: false
+		});
+		const runner = createRunner(adapter);
+
+		const result = await runner.run({ collectionPath: collection.root });
+
+		expect(result.status).toBe('error');
+		expect(result.files).toHaveLength(0);
+		expect(result.diagnostics.warnings.join('\n')).toContain('STATUS_DLL_NOT_FOUND');
+	});
+
 	it('uses configured command path for environment verification and execution', async () => {
 		const collection = await createCollection(['custom-command.hurl']);
 		createdDirs.push(collection.root);
