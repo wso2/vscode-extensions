@@ -21,6 +21,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { activateHurlNotebook, hurlTextToNotebookData, notebookCellsToNotebookData, cellsToHurlText, enqueuePendingUntitledContent, NotebookCellInput } from './notebook';
 import { initializeHurlBinaryManager } from './hurl/hurl-binary-manager';
+import { initializeOutputChannel } from './output-channel';
 import { ReadonlyHurlFSProvider, READONLY_HURL_SCHEME } from './readonly-fs-provider';
 import RunHurlTest from './tools/run-hurl-test';
 
@@ -36,11 +37,15 @@ function sanitizeFileName(fileName: string | undefined, fallback: string): strin
 }
 
 export function activate(context: vscode.ExtensionContext): void {
+    // Created first: the binary manager and the runners log to it.
+    initializeOutputChannel(context);
+
     // Initialize the Hurl binary manager (singleton)
     const binaryManager = initializeHurlBinaryManager(context);
 
     // Proactively install hurl in the background on activation so it is ready before the user
-    // executes their first cell. Silent — no error shown if this fails (will retry on first run).
+    // executes their first cell. No notification if this fails (logged to the Hurl Client
+    // output channel; retried on first run).
     // Only trigger if the user has not disabled auto-install via configuration.
     if (vscode.workspace.getConfiguration('hurl-client').get<boolean>('hurl.autoInstall', true)) {
         binaryManager.resolveCommandPath({ autoInstall: true }).catch(() => {});

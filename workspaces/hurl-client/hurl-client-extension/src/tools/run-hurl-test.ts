@@ -23,6 +23,7 @@ import { createHurlRunner, HurlFileResult, HurlEntryResult, HurlAssertionResult 
 import { parseHurlCollection, parseHurlDocument } from '@wso2/api-tryit-hurl-parser';
 import { ApiCollection, ApiRequestItem, ApiFolder } from '@wso2/api-tryit-core';
 import { getHurlBinaryManager } from '../hurl/hurl-binary-manager';
+import { getOutputChannel, logHurlRun } from '../output-channel';
 
 interface RunHurlTestInput {
     hurlScript: string;
@@ -106,7 +107,8 @@ export default class RunHurlTest implements vscode.LanguageModelTool<RunHurlTest
                 parsedCollection,
                 executed.files,
                 executed.durationMs,
-                executed.warnings
+                executed.warnings,
+                executed.blocksNotRun
             );
 
             return new vscode.LanguageModelToolResult([
@@ -114,6 +116,7 @@ export default class RunHurlTest implements vscode.LanguageModelTool<RunHurlTest
             ]);
         } catch (error) {
             const msg = error instanceof Error ? error.message : String(error);
+            getOutputChannel().error(msg);
             return new vscode.LanguageModelToolResult([
                 new vscode.LanguageModelTextPart(JSON.stringify({ error: `Hurl execution failed: ${msg}` })),
             ]);
@@ -154,10 +157,11 @@ async function executeBlocks(
     blockScripts: string[],
     commandPath: string,
     signal: AbortSignal
-): Promise<{ files: HurlFileResult[]; durationMs: number; warnings: string[] }> {
+): Promise<{ files: HurlFileResult[]; durationMs: number; warnings: string[]; blocksNotRun: number }> {
     const files: HurlFileResult[] = [];
     const warnings = new Set<string>();
     let durationMs = 0;
+    let blocksNotRun = 0;
 
     for (const script of blockScripts) {
         const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'hurl-test-'));
@@ -177,6 +181,7 @@ async function executeBlocks(
                 }
             );
 
+            logHurlRun(runResult);
             durationMs += runResult.durationMs;
             for (const warning of runResult.diagnostics.warnings) {
                 warnings.add(warning);
@@ -185,13 +190,17 @@ async function executeBlocks(
             const fileResult = runResult.files[0];
             if (fileResult) {
                 files.push(fileResult);
+            } else {
+                // hurl never ran this block (e.g. the binary could not start);
+                // the reason is in the run's warnings.
+                blocksNotRun++;
             }
         } finally {
             await fs.rm(tempDir, { recursive: true, force: true }).catch(() => { /* ignore */ });
         }
     }
 
-    return { files, durationMs, warnings: Array.from(warnings) };
+    return { files, durationMs, warnings: Array.from(warnings), blocksNotRun };
 }
 
 function assertionsForEntry(entry: HurlEntryResult, fileResult: HurlFileResult): HurlAssertionResult[] {
@@ -210,7 +219,8 @@ function buildToolOutput(
     collection: ApiCollection,
     fileResults: HurlFileResult[],
     durationMs: number,
-    warnings: string[]
+    warnings: string[],
+    blocksNotRun: number
 ): HurlTestToolOutput {
     const allItems: ApiRequestItem[] = [
         ...(collection.rootItems ?? []),
@@ -255,7 +265,9 @@ function buildToolOutput(
 
     const passedEntries = entries.filter(entry => entry.status === 'passed').length;
     const failedEntries = entries.length - passedEntries;
-    const status = failedEntries > 0 ? 'failed' : 'passed';
+    // A block hurl never ran must not read as a pass, or a run where hurl
+    // could not start at all would report "passed" with zero entries.
+    const status = blocksNotRun > 0 ? 'error' : failedEntries > 0 ? 'failed' : 'passed';
 
     return {
         input,
