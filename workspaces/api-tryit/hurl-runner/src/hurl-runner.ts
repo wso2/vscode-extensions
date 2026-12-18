@@ -22,6 +22,7 @@ import * as path from 'path';
 import { discoverHurlFiles } from './discovery';
 import { HurlRunnerError } from './errors';
 import { ChildProcessAdapter, ProcessAdapter } from './process-adapter';
+import { describeProcessFailure } from './process-failure';
 import { parseFileResult } from './report-parser';
 import {
 	HurlDiscoveryResult,
@@ -57,6 +58,8 @@ interface ExecutionContext {
 	globalExitCode?: number;
 }
 
+const VERSION_PROBE_TIMEOUT_MS = 15_000;
+
 interface SingleFileExecutionResult {
 	fileResult: HurlFileResult;
 	exitCode: number | null;
@@ -79,12 +82,18 @@ export class HurlRunnerImpl implements HurlRunner {
 
 	async verifyEnvironment(commandPath?: string): Promise<HurlEnvironmentInfo> {
 		const resolvedCommand = commandPath || this.command;
-		const result = await this.processAdapter.exec(resolvedCommand, ['--version']);
-		if (result.exitCode !== 0 || result.error) {
+		// Bounded so a binary that hangs fails the check instead of holding up
+		// every run that waits on it. Generous, as a first start on Windows
+		// can be slowed by antivirus scanning.
+		const result = await this.processAdapter.exec(resolvedCommand, ['--version'], {
+			timeoutMs: VERSION_PROBE_TIMEOUT_MS
+		});
+		if (result.exitCode !== 0 || result.error || result.timedOut) {
 			return {
 				available: false,
 				command: resolvedCommand,
-				errorMessage: result.error || result.stderr || 'hurl command is not available'
+				exitCode: result.exitCode,
+				errorMessage: describeProcessFailure(resolvedCommand, result)
 			};
 		}
 
@@ -189,7 +198,8 @@ export class HurlRunnerImpl implements HurlRunner {
 					diagnostics: {
 						commandLine: [resolvedCommand],
 						warnings,
-						exitCode: 1
+						// The probe's own exit code, e.g. 0xC0000135 when a DLL is missing.
+						exitCode: envInfo.exitCode ?? 1
 					},
 					forcedStatus: 'error'
 				});
@@ -382,7 +392,8 @@ export class HurlRunnerImpl implements HurlRunner {
 			reportPath,
 			startedAt,
 			finishedAt,
-			execResult
+			execResult,
+			command: context.command
 		});
 
 		return {

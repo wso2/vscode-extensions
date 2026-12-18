@@ -292,6 +292,34 @@ describe('parseFileResult', () => {
 		expect(parsed.errorMessage).toBe('the section is not valid. Valid values are Captures or Asserts');
 	});
 
+	it('reports an unexplained non-zero exit without a report as an error, not as passed requests', async () => {
+		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'hurl-runner-report-'));
+		const hurlFilePath = path.join(tempDir, 'crashed.hurl');
+		await fs.writeFile(
+			hurlFilePath,
+			['GET https://example.com/a', 'HTTP 200', '', 'GET https://example.com/b', 'HTTP 200'].join('\n'),
+			'utf8'
+		);
+
+		const parsed = await parseFileResult({
+			filePath: hurlFilePath,
+			reportPath: path.join(tempDir, 'missing-report-dir'),
+			startedAt: new Date('2026-02-23T00:00:00.000Z'),
+			finishedAt: new Date('2026-02-23T00:00:00.010Z'),
+			execResult: makeExecResult({ exitCode: 3221225477 }),
+			command: 'C:\\hurl\\hurl.exe'
+		});
+
+		const expectedMessage = 'C:\\hurl\\hurl.exe exited with exit code 3221225477 (0xC0000005).';
+		expect(parsed.status).toBe('error');
+		expect(parsed.errorMessage).toBe(expectedMessage);
+		expect(parsed.entries).toHaveLength(2);
+		for (const entry of parsed.entries) {
+			expect(entry.status).toBe('error');
+			expect(entry.errorMessage).toBe(expectedMessage);
+		}
+	});
+
 	it('maps assertion expression/expected/actual from value and assert-failure message shape', async () => {
 		tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'hurl-runner-report-'));
 		const reportPath = path.join(tempDir, 'report');

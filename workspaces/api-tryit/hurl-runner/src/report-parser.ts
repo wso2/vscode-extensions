@@ -19,6 +19,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import { HurlAssertionResult, HurlEntryResult, HurlFileResult, HurlFileStatus } from './types';
 import { ProcessExecResult } from './process-adapter';
+import { describeProcessFailure } from './process-failure';
 
 interface ParseContext {
 	filePath: string;
@@ -26,6 +27,8 @@ interface ParseContext {
 	startedAt: Date;
 	finishedAt: Date;
 	execResult: ProcessExecResult;
+	/** The hurl command that ran, for error messages. Defaults to `hurl`. */
+	command?: string;
 }
 
 interface GenericReport {
@@ -797,6 +800,19 @@ export async function parseFileResult(context: ParseContext): Promise<HurlFileRe
 	const sourceRequests = sourceLines ? parseSourceRequests(sourceLines) : [];
 	const stderrLineFailures = parseStderrLineFailures(context.execResult.stderr);
 
+	// hurl exited non-zero without writing a report or explaining why on
+	// stderr (e.g. it crashed). Requests rebuilt from the source below then
+	// never ran, so they must not read as passed, and the useful message is
+	// the process failure rather than the missing report file.
+	const { exitCode, cancelled, timedOut, error: spawnError } = context.execResult;
+	const unexplainedExitMessage = !report
+		&& typeof exitCode === 'number' && exitCode !== 0
+		&& !cancelled && !timedOut && !spawnError
+		&& stderrLineFailures.length === 0
+		&& !extractHurlErrorMessage(context.execResult.stderr)
+		? describeProcessFailure(context.command || 'hurl', context.execResult)
+		: undefined;
+
 	const entrySourceRequests: Array<SourceRequestMeta | undefined> = [];
 	const entries: HurlEntryResult[] = Array.isArray(report?.entries)
 		? report.entries.map((entry, index) => {
@@ -813,10 +829,11 @@ export async function parseFileResult(context: ParseContext): Promise<HurlFileRe
 		: [];
 
 	if (entries.length === 0 && sourceRequests.length > 0) {
-		const execFailed = context.execResult.cancelled || context.execResult.timedOut || !!context.execResult.error;
+		const execFailed = context.execResult.cancelled || context.execResult.timedOut || !!context.execResult.error
+			|| !!unexplainedExitMessage;
 		const execErrorMessage = context.execResult.cancelled ? 'Execution cancelled'
 			: context.execResult.timedOut ? 'Execution timed out'
-			: context.execResult.error;
+			: context.execResult.error || unexplainedExitMessage;
 		for (const sourceRequest of sourceRequests) {
 			const lineFailure = resolveFailureForRequest(sourceRequest, sourceRequest.startLine, stderrLineFailures);
 			const entry = toEntry({}, entries.length, sourceRequest, lineFailure);
@@ -891,7 +908,7 @@ export async function parseFileResult(context: ParseContext): Promise<HurlFileRe
 		}
 	}
 
-	const status = deriveFileStatus(context.execResult, report, entries, assertions);
+	const status = unexplainedExitMessage ? 'error' : deriveFileStatus(context.execResult, report, entries, assertions);
 	const stderrMessage = extractHurlErrorMessage(context.execResult.stderr);
 
 	let errorMessage: string | undefined;
@@ -903,6 +920,8 @@ export async function parseFileResult(context: ParseContext): Promise<HurlFileRe
 		errorMessage = 'Execution cancelled';
 	} else if (status !== 'passed' && assertions.length === 0 && stderrMessage) {
 		errorMessage = stderrMessage;
+	} else if (unexplainedExitMessage) {
+		errorMessage = unexplainedExitMessage;
 	} else if (parseError && context.execResult.exitCode !== 0) {
 		errorMessage = parseError;
 	}
