@@ -266,8 +266,11 @@ function buildToolOutput(
     const passedEntries = entries.filter(entry => entry.status === 'passed').length;
     const failedEntries = entries.length - passedEntries;
     // A block hurl never ran must not read as a pass, or a run where hurl
-    // could not start at all would report "passed" with zero entries.
-    const status = blocksNotRun > 0 ? 'error' : failedEntries > 0 ? 'failed' : 'passed';
+    // could not start at all would report "passed" with zero entries. An
+    // "error" entry is one hurl could not execute (it crashed, timed out or
+    // was cancelled), which is not the same as a failed assertion.
+    const erroredEntries = entries.filter(entry => entry.status === 'error').length;
+    const status = blocksNotRun > 0 || erroredEntries > 0 ? 'error' : failedEntries > 0 ? 'failed' : 'passed';
 
     return {
         input,

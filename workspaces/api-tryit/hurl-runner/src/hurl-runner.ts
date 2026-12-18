@@ -384,7 +384,8 @@ export class HurlRunnerImpl implements HurlRunner {
 			reportPath,
 			startedAt,
 			finishedAt,
-			execResult
+			execResult,
+			command: context.command
 		});
 
 		return {
