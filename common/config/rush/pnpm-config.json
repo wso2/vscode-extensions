@@ -126,7 +126,11 @@
       "terser@>=5 <5.51.3": "5.51.3",
       "fast-xml-parser@>=5 <5.12.1": "5.12.1",
       // CVE-2026-141399, CVE-2026-141400 and CVE-2026-141401. ESM-only since 8; needs Node 20.19+ or 22.12+.
-      "css-what@<8.1.0": "8.1.0"
+      "css-what@<8.1.0": "8.1.0",
+      // CVE-2026-137201: fixed in 5.7.3, 6.3.2 and 7.8.6, one per major line.
+      "semver@<5.7.3": "5.7.3",
+      "semver@>=6 <6.3.2": "6.3.2",
+      "semver@>=7 <7.8.6": "7.8.6"
     },
   
     /**
