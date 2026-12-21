@@ -29,6 +29,14 @@ import { DEVANT_LABEL } from "../environments";
 /** The GraphQL endpoint most of Devant's control plane is behind. */
 export const PROJECTS_GRAPHQL = "/projects/1.0.0/graphql";
 
+/**
+ * The User-Agent calls to the billing service carry, whatever the editor's own. The billing host is behind
+ * Cloudflare, which answers other clients that are not browsers with a challenge page (a 403 whose body is
+ * "Just a moment..."). It lets exactly this User-Agent through: the Choreo CLI's, which made these calls for the
+ * editor before this client did.
+ */
+export const BILLING_USER_AGENT = "Choreo CLI";
+
 export interface DevantHttpOptions {
 	/** The region in use; read on every call, so a region switch takes effect at once. */
 	deployment(): DevantDeployment;
@@ -40,6 +48,14 @@ export interface DevantHttpOptions {
 	userAgent?: string;
 	timeoutMs?: number;
 	onUnauthenticated?: (error: UnauthenticatedError) => void;
+}
+
+/** A call's options: those of {@link RequestOptions}, and the host and User-Agent when not the API host's and the editor's. */
+export interface DevantRequestOptions extends RequestOptions {
+	/** The host the path is under; the API host when absent. */
+	baseUrl?: string;
+	/** The User-Agent the call carries; the editor's when absent. */
+	userAgent?: string;
 }
 
 export interface GraphqlOptions {
@@ -78,17 +94,17 @@ export class DevantHttp {
 	 * A call under the API host, or under `baseUrl` (the APIM publisher, billing, a system API host) when given. A 401
 	 * of another host is thrown without `onUnauthenticated`: only the API host's says the session is over.
 	 */
-	async rest<T>(method: HttpMethod, path: string, options: RequestOptions & { baseUrl?: string } = {}): Promise<T> {
-		const { baseUrl, ...rest } = options;
+	async rest<T>(method: HttpMethod, path: string, options: DevantRequestOptions = {}): Promise<T> {
+		const { baseUrl, userAgent, ...rest } = options;
 		await this.options.ready?.();
-		return this.client(baseUrl ?? this.deployment.apiHost).request<T>(method, path, this.forHost(baseUrl, rest));
+		return this.client(baseUrl ?? this.deployment.apiHost, userAgent).request<T>(method, path, this.forHost(baseUrl, rest));
 	}
 
 	/** Like {@link rest}, answering the body as text, for routes that answer Markdown or a body nobody reads. */
-	async text(method: HttpMethod, path: string, options: RequestOptions & { baseUrl?: string } = {}): Promise<string> {
-		const { baseUrl, ...rest } = options;
+	async text(method: HttpMethod, path: string, options: DevantRequestOptions = {}): Promise<string> {
+		const { baseUrl, userAgent, ...rest } = options;
 		await this.options.ready?.();
-		return this.client(baseUrl ?? this.deployment.apiHost).text(method, path, this.forHost(baseUrl, rest));
+		return this.client(baseUrl ?? this.deployment.apiHost, userAgent).text(method, path, this.forHost(baseUrl, rest));
 	}
 
 	private forHost(baseUrl: string | undefined, options: RequestOptions): RequestOptions {
@@ -116,20 +132,22 @@ export class DevantHttp {
 		return answer.data;
 	}
 
-	private client(baseUrl: string): HttpClient {
-		let client = this.clients.get(baseUrl);
+	/** The client of one host and User-Agent, kept per both so a call never gets another User-Agent's. */
+	private client(baseUrl: string, userAgent = this.options.userAgent): HttpClient {
+		const key = `${baseUrl}\n${userAgent ?? ""}`;
+		let client = this.clients.get(key);
 		if (!client) {
 			client = new HttpClient({
 				baseUrl,
 				tokenSource: this.options.tokenSource,
 				fetch: this.options.fetch,
 				logger: this.options.logger,
-				userAgent: this.options.userAgent,
+				userAgent,
 				timeoutMs: this.options.timeoutMs,
 				onUnauthenticated: this.options.onUnauthenticated,
 				serviceName: DEVANT_LABEL,
 			});
-			this.clients.set(baseUrl, client);
+			this.clients.set(key, client);
 		}
 		return client;
 	}
