@@ -47,6 +47,7 @@ export type GitHubAppSource = Schemas["GitHubAppSource"];
 export type AzureDevOpsSource = Schemas["AzureDevOpsSource"];
 export type AgentModelConfig = Schemas["AgentModelConfig"];
 export type AgentMcpConfig = Schemas["AgentMCPConfig"];
+export type AgentInterface = Schemas["AgentInterface"];
 export type ComponentNameAvailability = Schemas["ComponentNameAvailability"];
 export type UpdateBuildpackConfigRequest = Schemas["UpdateBuildpackConfigRequest"];
 export type DeploymentTrack = Schemas["DeploymentTrack"];
@@ -131,6 +132,8 @@ export interface CreateIntegrationInput {
 	mcpConfig?: AgentMcpConfig[];
 	/** For an `ai-agent`: turns on Agent Manager's tracing; the platform leaves it off when unset. */
 	autoInstrumentation?: boolean;
+	/** For an `ai-agent`: a chat agent, or a custom API agent at the endpoint named; a custom API agent at its build's endpoint when unset. */
+	agentInterface?: AgentInterface;
 }
 
 /** The repository as a workflow names it; `appPath` only when there is one. */
@@ -212,8 +215,11 @@ export function buildCreateComponentRequest(input: CreateIntegrationInput): Crea
 	if (input.autoInstrumentation) {
 		request.enableAutoInstrumentation = true;
 	}
-	if ((request.modelConfig || request.mcpConfig || request.enableAutoInstrumentation) && input.type !== "ai-agent") {
-		throw new BadRequestError(`${input.type} takes no LLM providers, MCP servers or tracing: only an ai-agent does.`);
+	if (input.agentInterface) {
+		request.agentInterface = input.agentInterface;
+	}
+	if ((request.modelConfig || request.mcpConfig || request.enableAutoInstrumentation || request.agentInterface) && input.type !== "ai-agent") {
+		throw new BadRequestError(`${input.type} takes no LLM providers, MCP servers, tracing or agent interface: only an ai-agent does.`);
 	}
 	return request;
 }

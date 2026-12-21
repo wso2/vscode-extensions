@@ -3306,6 +3306,14 @@ export interface components {
             /** @description The environment variable the agent reads. */
             name: string;
         };
+        /** @description AI Agent (`proxy/agent-api`) components only; any other type is rejected with 400. The agent-manager sub-type to create the agent as. A custom API agent when omitted. */
+        AgentInterface: {
+            /**
+             * @description `chat-api` serves Agent Manager's chat contract on its chat port and base path; `custom-api` serves the agent's own API.
+             * @enum {string}
+             */
+            subType: "chat-api" | "custom-api";
+        };
         AgentMCPConfig: {
             environmentVariables?: components["schemas"]["AgentEnvVarName"][];
             /** @description Handle of the registered MCP proxy. */
@@ -4001,6 +4009,7 @@ export interface components {
         };
         /** @description K8s-style body mirroring the OpenChoreo Component resource. Only `metadata.name` is validated by this service (400 when empty); the other required fields are enforced upstream, so a body missing them fails with 500. */
         CreateComponentRequest: {
+            agentInterface?: components["schemas"]["AgentInterface"];
             azureDevOps?: components["schemas"]["AzureDevOpsSource"];
             /** @description AI Agent (`proxy/agent-api`) components only; any other type is rejected with 400. Turns on agent-manager's tracing: the OTEL instrumentation and the injected OTEL endpoint and API key. Off when omitted. */
             enableAutoInstrumentation?: boolean;
@@ -6122,6 +6131,7 @@ export interface components {
     pathItems: never;
 }
 export type SchemaAgentEnvVarName = components['schemas']['AgentEnvVarName'];
+export type SchemaAgentInterface = components['schemas']['AgentInterface'];
 export type SchemaAgentMcpConfig = components['schemas']['AgentMCPConfig'];
 export type SchemaAgentModelConfig = components['schemas']['AgentModelConfig'];
 export type SchemaAlertRule = components['schemas']['AlertRule'];

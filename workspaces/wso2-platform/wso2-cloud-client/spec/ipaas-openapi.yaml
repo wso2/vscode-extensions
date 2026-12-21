@@ -7922,6 +7922,23 @@ components:
             rejected with 400. Turns on agent-manager's tracing: the OTEL
             instrumentation and the injected OTEL endpoint and API key. Off when
             omitted.
+        agentInterface:
+          $ref: "#/components/schemas/AgentInterface"
+
+    AgentInterface:
+      type: object
+      description: >
+        AI Agent (`proxy/agent-api`) components only; any other type is rejected
+        with 400. The agent-manager sub-type to create the agent as. A custom API
+        agent when omitted.
+      required: [subType]
+      properties:
+        subType:
+          type: string
+          enum: [chat-api, custom-api]
+          description: >
+            `chat-api` serves Agent Manager's chat contract on its chat port and
+            base path; `custom-api` serves the agent's own API.
 
     AgentModelConfig:
       type: object
