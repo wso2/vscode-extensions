@@ -86,6 +86,33 @@ describe("Devant subscriptions", () => {
 		}
 	});
 
+	it("calls the billing service as the Choreo CLI when the region changes during the call, and after", async () => {
+		let deployment = US;
+		const fake = fakeFetch([
+			{ match: "GET /orgs/1.0.0/orgs", body: ORGS },
+			{ match: SUBSCRIPTIONS, body: { count: 0, list: [], cloudType: "devant", emailType: "" } },
+		]);
+		const http = new DevantHttp({
+			deployment: () => deployment,
+			tokenSource: new StaticTokenSource("devant-token"),
+			// The region changes while the organizations are read, after the call took the US billing host.
+			fetch: async (input, init) => {
+				if (String(input).includes("/orgs/1.0.0/orgs")) {
+					deployment = EU;
+				}
+				return fake.fetch(input, init);
+			},
+			userAgent: "wso2-integrator-vscode/5.1.1",
+		});
+		await getSubscriptions(http, { orgId: "101", cloudType: "devant" });
+		assert.equal(fake.last()?.url.origin, US.billingUrl);
+		assert.equal(fake.last()?.headers["user-agent"], BILLING_USER_AGENT);
+		deployment = US;
+		await getSubscriptions(http, { orgId: "101", cloudType: "devant" }, ORGS);
+		assert.equal(fake.last()?.url.origin, US.billingUrl);
+		assert.equal(fake.last()?.headers["user-agent"], BILLING_USER_AGENT);
+	});
+
 	it("refuses an organization the person is not in", async () => {
 		const api = devantApi();
 		const error = await rejection(getSubscriptions(api.http, { orgId: "999" }, ORGS));
