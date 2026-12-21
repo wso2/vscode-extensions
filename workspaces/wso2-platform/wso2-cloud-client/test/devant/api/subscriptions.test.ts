@@ -20,9 +20,11 @@ import assert from "node:assert/strict";
 import type { CloudError } from "../../../src";
 import { NotFoundError } from "../../../src";
 import { DevantApiClient } from "../../../src/devant/api/client";
+import { BILLING_USER_AGENT, DevantHttp } from "../../../src/devant/api/http";
 import { getSubscriptions } from "../../../src/devant/api/subscriptions";
+import { StaticTokenSource, fakeFetch } from "../../doubles";
 import { rejection } from "../../support";
-import { ORGS } from "../fake-devant";
+import { EU, ORGS, US } from "../fake-devant";
 import { devantApi } from "./support";
 
 const SUBSCRIPTIONS = "GET /api/organizations/uuid-acme/subscriptions";
@@ -62,6 +64,26 @@ describe("Devant subscriptions", () => {
 		const api = devantApi([{ match: "GET /orgs/1.0.0/orgs", status: 401, body: { message: "expired" } }]);
 		const client = new DevantApiClient(api.http, async () => []);
 		assert.equal(((await rejection(client.getSubscriptions({ orgId: "101" }))) as CloudError).code, "unauthenticated");
+	});
+
+	it("calls the billing service as the Choreo CLI, which its Cloudflare lets through, and the API host as the editor", async () => {
+		for (const deployment of [US, EU]) {
+			const fake = fakeFetch([
+				{ match: "GET /orgs/1.0.0/orgs", body: ORGS },
+				{ match: SUBSCRIPTIONS, body: { count: 0, list: [], cloudType: "devant", emailType: "" } },
+			]);
+			const http = new DevantHttp({
+				deployment: () => deployment,
+				tokenSource: new StaticTokenSource("devant-token"),
+				fetch: fake.fetch,
+				userAgent: "wso2-integrator-vscode/5.1.1",
+			});
+			await getSubscriptions(http, { orgId: "101", cloudType: "devant" });
+			const billing = fake.last();
+			assert.equal(billing?.url.origin, deployment.billingUrl);
+			assert.equal(billing?.headers["user-agent"], BILLING_USER_AGENT);
+			assert.equal(fake.calls("GET /orgs/1.0.0/orgs")[0]?.headers["user-agent"], "wso2-integrator-vscode/5.1.1");
+		}
 	});
 
 	it("refuses an organization the person is not in", async () => {

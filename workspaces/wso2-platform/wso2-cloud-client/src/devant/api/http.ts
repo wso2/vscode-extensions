@@ -29,6 +29,14 @@ import { DEVANT_LABEL } from "../environments";
 /** The GraphQL endpoint most of Devant's control plane is behind. */
 export const PROJECTS_GRAPHQL = "/projects/1.0.0/graphql";
 
+/**
+ * The User-Agent every call to the billing service carries, whatever the editor's own. The billing host is behind
+ * Cloudflare, which answers other clients that are not browsers with a challenge page (a 403 whose body is
+ * "Just a moment..."). It lets this User-Agent through: the Choreo CLI's, which made these calls for the editor
+ * before this client did.
+ */
+export const BILLING_USER_AGENT = "Choreo CLI";
+
 export interface DevantHttpOptions {
 	/** The region in use; read on every call, so a region switch takes effect at once. */
 	deployment(): DevantDeployment;
@@ -124,7 +132,7 @@ export class DevantHttp {
 				tokenSource: this.options.tokenSource,
 				fetch: this.options.fetch,
 				logger: this.options.logger,
-				userAgent: this.options.userAgent,
+				userAgent: baseUrl === this.deployment.billingUrl ? BILLING_USER_AGENT : this.options.userAgent,
 				timeoutMs: this.options.timeoutMs,
 				onUnauthenticated: this.options.onUnauthenticated,
 				serviceName: DEVANT_LABEL,
