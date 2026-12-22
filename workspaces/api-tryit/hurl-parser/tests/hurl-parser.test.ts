@@ -288,6 +288,25 @@ describe('parseHurlCollection', () => {
 		expect(collection.rootItems?.[0]?.assertions).toEqual(['HTTP 200', 'status == 200']);
 	});
 
+	it('ignores a response body instead of reading it as header assertions', () => {
+		const input = ['GET https://example.com/items', 'HTTP 200', '', '{"ok": true}'].join('\n');
+
+		const collection = parseHurlCollection(input);
+		const item = collection.rootItems?.[0];
+
+		expect(item?.assertions).toEqual(['HTTP 200']);
+		expect(apiCollectionToHurl(collection)).not.toContain('header');
+	});
+
+	it('keeps a templated response header key and the headers after it', () => {
+		const input = ['GET https://example.com/items', 'HTTP 200', '{{header_name}}: value', 'X-Other: ok'].join('\n');
+
+		const collection = parseHurlCollection(input);
+		const item = collection.rootItems?.[0];
+
+		expect(item?.assertions).toEqual(['HTTP 200', 'headers.{{header_name}} == value', 'headers.X-Other == ok']);
+	});
+
 	it('throws when no hurl request exists', () => {
 		expect(() => parseHurlCollection('status == 200')).toThrow(
 			'Could not parse Hurl content: no request entries found'
@@ -337,6 +356,40 @@ describe('normalizeHurlCollectionPayload', () => {
 });
 
 describe('apiCollectionToHurl', () => {
+	it('keeps a request body that looks like a templated header', () => {
+		const collection: ApiCollection = {
+			id: 'c-body',
+			name: 'Collection',
+			folders: [],
+			rootItems: [
+				{
+					id: 'req-body',
+					name: 'Send template body',
+					request: {
+						id: 'req-body',
+						name: 'Send template body',
+						method: 'POST',
+						url: 'https://example.com/items',
+						queryParameters: [],
+						headers: [],
+						body: '{{key}}: value',
+						assertions: ['HTTP 200'],
+					},
+					assertions: ['HTTP 200'],
+				},
+			],
+		};
+
+		const output = apiCollectionToHurl(collection);
+		expect(output).toContain('{{key}}: value');
+
+		const parsed = parseHurlCollection(output);
+		const item = parsed.rootItems?.[0];
+		// A fenced body keeps the newline Hurl holds before the closing fence.
+		expect(item?.request.body).toBe('{{key}}: value\n');
+		expect(item?.request.headers ?? []).toEqual([]);
+	});
+
 	it('serializes ApiCollection with multiple requests into one hurl string', () => {
 		const collection: ApiCollection = {
 			id: 'c-1',
@@ -588,5 +641,66 @@ describe('apiCollectionToHurl', () => {
 		const post = collection.rootItems?.[1];
 		expect(post?.request.method).toBe('POST');
 		expect(post?.assertions).toContain('HTTP 201');
+	});
+});
+
+describe('header region boundaries', () => {
+	it('keeps headers that follow a blank line', () => {
+		const input = ['GET https://example.com/x', 'Accept: a', '', 'Authorization: b', '', 'HTTP 200'].join('\n');
+
+		const collection = parseHurlCollection(input);
+		const item = collection.rootItems?.[0];
+
+		expect(item?.request.headers?.map(h => h.key)).toEqual(['Accept', 'Authorization']);
+		expect(item?.request.body).toBeUndefined();
+	});
+
+	it('accepts an escaped header key and keeps the headers after it', () => {
+		const input = ['GET https://example.com/x', 'HTTP 200', 'X\\#Trace: yes', 'X-Other: ok'].join('\n');
+
+		const collection = parseHurlCollection(input);
+		const item = collection.rootItems?.[0];
+
+		expect(item?.assertions).toEqual(['HTTP 200', 'headers.X#Trace == yes', 'headers.X-Other == ok']);
+	});
+});
+
+describe('body and key encoding', () => {
+	const collectionWith = (request: Record<string, unknown>): ApiCollection => ({
+		id: 'c-enc',
+		name: 'Collection',
+		folders: [],
+		rootItems: [{
+			id: 'r-enc',
+			name: 'r',
+			request: { id: 'r-enc', name: 'r', method: 'POST', url: 'https://example.com/x', queryParameters: [], headers: [], assertions: [], ...request } as never,
+			assertions: [],
+		}],
+	});
+
+	it('round-trips a body that contains backticks and a colon', () => {
+		const body = 'X\\#Trace: `value`';
+		const parsed = parseHurlCollection(apiCollectionToHurl(collectionWith({ body })));
+		expect(parsed.rootItems?.[0]?.request.body).toBe(`${body}\n`);
+	});
+
+	it('round-trips a body that is itself wrapped in backticks', () => {
+		const body = '`hello`';
+		const parsed = parseHurlCollection(apiCollectionToHurl(collectionWith({ body })));
+		// Fenced, so it comes back with the newline Hurl keeps before the closing fence.
+		expect(parsed.rootItems?.[0]?.request.body).toBe(`${body}\n`);
+	});
+
+	it('re-escapes a literal hash in an exported header key', () => {
+		const output = apiCollectionToHurl(collectionWith({ headers: [{ id: 'h', key: 'X#Trace', value: 'yes' }] }));
+		expect(output).toContain('X\\#Trace: yes');
+	});
+
+	it('leaves escapes inside a template expression alone', () => {
+		const key = '{{name replace "\\d" "x"}}';
+		const input = ['GET https://example.com/x', `${key}: yes`, '', 'HTTP 200'].join('\n');
+		const parsed = parseHurlCollection(input);
+		expect(parsed.rootItems?.[0]?.request.headers?.[0]?.key).toBe(key);
+		expect(apiCollectionToHurl(parsed)).toContain(`${key}: yes`);
 	});
 });
