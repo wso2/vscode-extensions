@@ -26,10 +26,12 @@ import {
     HurlFileResult,
     HurlEntryResult,
     HurlAssertionResult,
-    HurlRunOptions
+    HurlRunOptions,
+    HurlRunResult
 } from '@wso2/api-tryit-hurl-runner';
 import { composeHurlDocumentWithBoundaries, parseHurlDocument } from '@wso2/api-tryit-hurl-parser';
 import { getHurlBinaryManager } from '../hurl/hurl-binary-manager';
+import { getOutputChannel, logHurlRun } from '../output-channel';
 
 const CONTROLLER_ID = 'HurlClient-controller';
 const NOTEBOOK_TYPE = 'HurlClient';
@@ -145,17 +147,12 @@ export class HurlNotebookController {
                 { ...this.toHurlRunOptions(runOptions), includeResponseOutput: true, continueOnError: true }
             );
 
+            logHurlRun(result);
+
             const fileResult = result.files[0];
             if (!fileResult) {
                 for (const { execution } of executions) {
-                    await execution.appendOutput([
-                        new vscode.NotebookCellOutput([
-                            vscode.NotebookCellOutputItem.text(
-                                '> No output returned from hurl execution.',
-                                'text/markdown'
-                            )
-                        ])
-                    ]);
+                    await execution.appendOutput([this.buildNoResultOutput(result)]);
                     execution.end(false, Date.now());
                     endedCount++;
                 }
@@ -208,6 +205,7 @@ export class HurlNotebookController {
             }
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
+            getOutputChannel().error(message);
             // Only the executions the try block never got to end are still
             // "running" - re-ending ones it already finished would throw.
             for (const { execution } of executions.slice(endedCount)) {
@@ -330,6 +328,20 @@ export class HurlNotebookController {
             }
         }
         return flagged;
+    }
+
+    /**
+     * The run produced no file result: hurl never ran the file, most often
+     * because the binary could not start. The runner records why in its
+     * diagnostics, so show that rather than a bare "no output".
+     */
+    private buildNoResultOutput(result: HurlRunResult): vscode.NotebookCellOutput {
+        const detail = result.diagnostics.warnings.join('\n').trim();
+        const detailBlock = detail ? `\n\n\`\`\`\n${detail}\n\`\`\`` : '\n\nHurl returned no result.';
+        const md = `##### ❌ HURL DID NOT RUN${detailBlock}\n\nSee **Output › Hurl Client** for details.`;
+        return new vscode.NotebookCellOutput([
+            vscode.NotebookCellOutputItem.text(md, 'text/markdown')
+        ]);
     }
 
     private buildUndefinedVariableHintOutput(): vscode.NotebookCellOutput {

@@ -20,7 +20,7 @@ import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 import { HurlRunnerImpl } from '../src/hurl-runner';
-import { ProcessAdapter, ProcessExecOptions, ProcessExecResult } from '../src/process-adapter';
+import { ChildProcessAdapter, ProcessAdapter, ProcessExecOptions, ProcessExecResult } from '../src/process-adapter';
 import { HurlRunEvent } from '../src/types';
 
 interface MockScenario {
@@ -195,6 +195,147 @@ describe('HurlRunnerImpl', () => {
 
 		expect(env.available).toBe(true);
 		expect(env.version).toBe('hurl 5.0.0');
+	});
+
+	it.each([
+		['unsigned, as Node reports it', 3221225781],
+		['signed, as PowerShell prints it', -1073741515]
+	])('verifyEnvironment explains a Windows binary missing its DLLs (%s)', async (_label, exitCode) => {
+		const adapter = new MockProcessAdapter(new Map(), {
+			exitCode,
+			stdout: '',
+			stderr: '',
+			timedOut: false,
+			cancelled: false
+		});
+		const runner = createRunner(adapter);
+
+		const env = await runner.verifyEnvironment('C:\\hurl\\hurl.exe');
+
+		expect(env.available).toBe(false);
+		expect(env.exitCode).toBe(exitCode);
+		expect(env.errorMessage).toContain('C:\\hurl\\hurl.exe could not start');
+		expect(env.errorMessage).toContain('VCRUNTIME140.dll');
+		expect(env.errorMessage).toContain('0xC0000135');
+	});
+
+	it('verifyEnvironment reports the exit code and stderr of a failing binary', async () => {
+		const adapter = new MockProcessAdapter(new Map(), {
+			exitCode: 2,
+			stdout: '',
+			stderr: 'error: unexpected argument\n',
+			timedOut: false,
+			cancelled: false
+		});
+		const runner = createRunner(adapter);
+
+		const env = await runner.verifyEnvironment('/opt/tools/hurl');
+
+		expect(env.errorMessage).toBe('/opt/tools/hurl exited with exit code 2.\nerror: unexpected argument');
+	});
+
+	it('verifyEnvironment reports a binary that cannot be spawned', async () => {
+		const adapter = new MockProcessAdapter(new Map(), {
+			exitCode: null,
+			stdout: '',
+			stderr: '',
+			timedOut: false,
+			cancelled: false,
+			error: 'spawn hurl ENOENT'
+		});
+		const runner = createRunner(adapter);
+
+		const env = await runner.verifyEnvironment();
+
+		expect(env.available).toBe(false);
+		expect(env.errorMessage).toBe('Failed to start hurl: spawn hurl ENOENT');
+	});
+
+	it('verifyEnvironment bounds the version check and reports one that hangs', async () => {
+		const adapter = new MockProcessAdapter(new Map(), {
+			exitCode: null,
+			stdout: '',
+			stderr: '',
+			timedOut: true,
+			cancelled: false
+		});
+		const runner = createRunner(adapter);
+
+		const env = await runner.verifyEnvironment();
+
+		expect(adapter.calls[0].options?.timeoutMs).toBeGreaterThan(0);
+		expect(env.available).toBe(false);
+		expect(env.errorMessage).toBe('hurl did not finish in time and was stopped.');
+	});
+
+	it('ChildProcessAdapter settles a timed-out process on its timer', async () => {
+		const started = Date.now();
+		const result = await new ChildProcessAdapter().exec(
+			process.execPath,
+			['-e', 'setInterval(() => {}, 1000)'],
+			{ timeoutMs: 200 }
+		);
+
+		expect(result.timedOut).toBe(true);
+		expect(result.exitCode).toBeNull();
+		expect(Date.now() - started).toBeLessThan(5000);
+	});
+
+	it('ChildProcessAdapter closes its pipes on timeout, even when a descendant holds them', async () => {
+		// A wrapper whose own child inherits its stdio and keeps writing.
+		// Killing the wrapper leaves that child running; once our ends of
+		// the pipes are closed, its next write fails and it exits.
+		const writer = 'setInterval(() => process.stdout.write("x"), 20)';
+		const wrapper = [
+			'const { spawn } = require("child_process");',
+			`const child = spawn(process.execPath, ["-e", ${JSON.stringify(writer)}], { stdio: "inherit" });`,
+			'process.stderr.write(`pid:${child.pid}\\n`);',
+			'setInterval(() => {}, 1000);'
+		].join('\n');
+
+		const result = await new ChildProcessAdapter().exec(process.execPath, ['-e', wrapper], { timeoutMs: 500 });
+		const pid = Number(/pid:(\d+)/.exec(result.stderr)?.[1]);
+		expect(pid).toBeGreaterThan(0);
+
+		const isRunning = (): boolean => {
+			try {
+				process.kill(pid, 0);
+				return true;
+			} catch {
+				return false;
+			}
+		};
+		try {
+			for (let i = 0; i < 50 && isRunning(); i++) {
+				await new Promise(resolve => setTimeout(resolve, 100));
+			}
+			expect(result.timedOut).toBe(true);
+			expect(isRunning()).toBe(false);
+		} finally {
+			if (isRunning()) {
+				process.kill(pid, 'SIGKILL');
+			}
+		}
+	});
+
+	it('run surfaces why hurl could not start in its diagnostics', async () => {
+		const collection = await createCollection(['a.hurl']);
+		createdDirs.push(collection.root);
+		const adapter = new MockProcessAdapter(new Map(), {
+			exitCode: 3221225781,
+			stdout: '',
+			stderr: '',
+			timedOut: false,
+			cancelled: false
+		});
+		const runner = createRunner(adapter);
+
+		const result = await runner.run({ collectionPath: collection.root });
+
+		expect(result.status).toBe('error');
+		expect(result.files).toHaveLength(0);
+		expect(result.diagnostics.warnings.join('\n')).toContain('STATUS_DLL_NOT_FOUND');
+		expect(result.diagnostics.exitCode).toBe(3221225781);
 	});
 
 	it('uses configured command path for environment verification and execution', async () => {

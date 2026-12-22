@@ -20,6 +20,8 @@ export interface HurlEnvironmentInfo {
 	available: boolean;
 	command: string;
 	version?: string;
+	/** Exit code of `hurl --version` when it did not succeed; null if it never ran. */
+	exitCode?: number | null;
 	errorMessage?: string;
 }
 
