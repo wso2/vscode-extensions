@@ -21,6 +21,7 @@ import { segment } from "../../api/path";
 import { NotFoundError, NotSupportedError } from "../../errors";
 import { DEVANT_LABEL } from "../environments";
 import type { DevantHttp } from "./http";
+import { BILLING_USER_AGENT } from "./http";
 
 /** The person's organizations as the organization service lists them. */
 export const ORGS_PATH = "/orgs/1.0.0/orgs";
@@ -67,6 +68,7 @@ export async function getSubscriptions(
 	}
 	const answer = await http.rest<Record<string, unknown> | null>("GET", `/api/organizations/${segment(org.uuid)}/subscriptions`, {
 		baseUrl: billing,
+		userAgent: BILLING_USER_AGENT,
 		query: { cloudType: params.cloudType || "choreo", origin: "choreo-console" },
 	});
 	const list = Array.isArray(answer?.list) ? (answer.list as Record<string, unknown>[]) : [];
