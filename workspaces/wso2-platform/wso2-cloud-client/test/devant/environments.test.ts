@@ -62,9 +62,9 @@ describe("a Devant deployment's description", () => {
 		assert.equal(devantDeployment("prod", {}), DEVANT_PRODUCTION);
 	});
 
-	it("keeps Devant's own Copilot backends in production, apart from Choreo Cloud's", () => {
+	it("names Devant's Copilot backend in each production region", () => {
 		assert.equal(DEVANT_PRODUCTION.US.copilotUrl, "https://apis.devant.dev/copilot");
-		assert.equal(DEVANT_PRODUCTION.EU.copilotUrl, "https://366b8031-ab7f-4a98-a1bd-3369fbd00eee-prod.e1-eu-west-cdp.choreoapis.dev/copilot");
+		assert.equal(DEVANT_PRODUCTION.EU.copilotUrl, "https://f6djg9jx22-gw-p1.dp1.eu.cloud.choreolabs.io/integration-ai");
 	});
 
 	it("is absent for another deployment when no file is named", () => {
